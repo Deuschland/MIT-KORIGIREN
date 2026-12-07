@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'tarif-cache-';
-const CACHE_NAME = `${CACHE_PREFIX}v9`;
+const CACHE_NAME = `${CACHE_PREFIX}v10`;
 
 // These files are required for the application shell to work offline.
 const CORE_FILES = [

@@ -60,6 +60,23 @@ main {
   display: none;
 }
 
+/* Optional two-column layout for sub-options, configured per category. */
+#sub-options.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#sub-options.grid-2 .icon-button {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+#sub-options.grid-2 .icon-button.sub-selected {
+  grid-column: 1 / -1;
+}
+
 .icon-button {
   display: flex;
   align-items: center;

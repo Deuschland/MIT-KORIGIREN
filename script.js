@@ -341,13 +341,14 @@ async function deleteUnreferencedPhotos() {
     const id = photoIdFromSrc(image.src);
     if (id) used.add(id);
   });
-  const all = await photoDBRequest('readonly', store => store.getAll());
-  for (const record of all || []) {
-    if (!used.has(record.id)) {
-      await photoDBRequest('readwrite', store => store.delete(record.id));
-      const url = photoObjectUrls.get(record.id);
+  const allKeys = await photoDBRequest('readonly', store => store.getAllKeys());
+  for (const key of allKeys || []) {
+    const id = String(key);
+    if (!used.has(id)) {
+      await photoDBRequest('readwrite', store => store.delete(key));
+      const url = photoObjectUrls.get(id);
       if (url) URL.revokeObjectURL(url);
-      photoObjectUrls.delete(record.id);
+      photoObjectUrls.delete(id);
     }
   }
 }
@@ -411,6 +412,7 @@ function sanitizeConfig(raw) {
 
     const cat = {
       icon: typeof val.icon === 'string' ? val.icon : '',
+      layout: val.layout === 'grid2' ? 'grid2' : 'list',
       data,
       images: normalizeImages(val)
     };
@@ -555,6 +557,7 @@ function renderView(name) {
   const c = config.categories[name];
   if (!c) return;
   currentCategory = name;
+  subOptions.classList.toggle('grid-2', c.layout === 'grid2');
   menuContainer.append(makeButton(name, c.icon, null, 'selected'));
   resetContainer.style.display = 'block';
 
@@ -575,6 +578,7 @@ function renderSub(o, c) {
 function resetView() {
   clearView();
   currentCategory = null;
+  subOptions.classList.remove('grid-2');
   resetContainer.style.display = 'none';
   Object.entries(config.categories).forEach(([n, c]) =>
     menuContainer.append(makeButton(n, c.icon, () => renderView(n)))
@@ -769,6 +773,18 @@ function renderEditor() {
       field('Клас значка', cat.icon || '', { categoryIcon: '1' })
     );
     cats.append(cg);
+
+    const layoutWrap = el('label', { class: 'editor-field' });
+    layoutWrap.append(el('span', {}, 'Режим підкнопок'));
+    const layoutSelect = el('select');
+    layoutSelect.dataset.categoryLayout = '1';
+    layoutSelect.append(
+      el('option', { value: 'list' }, '1 колонка'),
+      el('option', { value: 'grid2' }, '2 колонки')
+    );
+    layoutSelect.value = cat.layout || 'list';
+    layoutWrap.append(layoutSelect);
+    cats.append(layoutWrap);
 
     const fields = el('div', { class: 'editor-grid' });
     config.fields.forEach(f =>
@@ -1146,6 +1162,13 @@ editor.addEventListener('change', async e => {
     return;
   }
 
+  if (t.dataset.categoryLayout) {
+    config.categories[editorCategory].layout = t.value === 'grid2' ? 'grid2' : 'list';
+    save();
+    if (currentCategory === editorCategory) refresh();
+    return;
+  }
+
   if (t.dataset.categoryField !== undefined) {
     config.categories[editorCategory].data[t.dataset.categoryField] = t.value;
     save();
@@ -1267,6 +1290,7 @@ editor.addEventListener('click', async e => {
     while (config.categories[n]) n = 'Нова кнопка ' + i++;
     config.categories[n] = {
       icon: '',
+      layout: 'list',
       data: Object.fromEntries(config.fields.map(f => [f, ''])),
       images: []
     };
