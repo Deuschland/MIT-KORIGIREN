@@ -1,3 +1,4 @@
+
 'use strict';
 
 import {
@@ -195,10 +196,27 @@ function renderCurrentLevel() {
 
   const children = activeParent.children || [];
 
-  // Показуємо вибрану категорію.
+  // Показуємо батьківську кнопку та поточну вибрану кнопку.
+  if (currentPath.length > 1) {
+    const grandParent = getNodeByPath(
+      currentPath.slice(0, -1)
+    );
+
+    if (grandParent) {
+      menuContainer.append(
+        makeButton(
+          nodeTitle(grandParent, grandParent.label || 'Кнопка'),
+          grandParent.icon,
+          null,
+          'parent'
+        )
+      );
+    }
+  }
+
   menuContainer.append(
     makeButton(
-      nodeTitle(parent, 'Вибрано'),
+      nodeTitle(parent, parent.label || 'Кнопка'),
       parent.icon,
       null,
       'selected'
