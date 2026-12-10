@@ -178,7 +178,11 @@ main {
   background: var(--color-eighth-selected);
   color: #304020;
 }
-
+/* 9-й рівень — бірюзовий */
+.icon-button.ninth-selected {
+  background: #80cbc4;
+  color: #163835;
+}
 /* Звичайні підкнопки */
 #sub-options .icon-button {
   background: var(--color-primary-hover);
