@@ -13,6 +13,7 @@ import {
   currentPath,
   setCurrentPath,
   getNodeByPath,
+  getRootNameById,
   effectiveNode,
   nodeTitle,
   mergedEntry
@@ -168,17 +169,27 @@ function updateLayout(parent) {
   );
 }
 
+// Назва кнопки навігації без підстановки автомобіля
+// і без слів-заповнювачів.
+function navigationTitle(node, index) {
+  if (!node) return '';
+
+  if (index === 0) {
+    return getRootNameById(node.id) || node.label || '';
+  }
+
+  return node.label || node.data?.Name || '';
+}
+
 function renderCurrentLevel() {
   clearView();
 
   const parent = getNodeByPath(currentPath);
-  const activeParent = parent ? effectiveNode(parent) : null;
-
-  updateLayout(activeParent);
 
   // Головний рівень: показуємо всі основні категорії.
   if (!parent) {
     resetContainer.style.display = 'none';
+    updateLayout(null);
 
     Object.entries(config.categories).forEach(([name, node]) => {
       menuContainer.append(
@@ -194,41 +205,42 @@ function renderCurrentLevel() {
 
   resetContainer.style.display = 'block';
 
-  const children = activeParent.children || [];
+  // Розташування підкнопок визначається реальним вузлом дерева.
+  updateLayout(parent);
 
-  // Показуємо батьківську кнопку та поточну вибрану кнопку.
-  if (currentPath.length > 1) {
-    const grandParent = getNodeByPath(
-      currentPath.slice(0, -1)
-    );
+  // Відображаємо весь шлях вибору:
+  // DIE TOUREN → TOUR 1 → HIN.
+  currentPath.forEach((id, index) => {
+    const node = getNodeByPath(currentPath.slice(0, index + 1));
 
-    if (grandParent) {
-      menuContainer.append(
-        makeButton(
-          nodeTitle(grandParent, grandParent.label || 'Кнопка'),
-          grandParent.icon,
-          null,
-          'parent'
-        )
-      );
+    if (!node) return;
+
+    let className = 'selected';
+
+    if (index === 1) {
+      className = 'sub-selected';
+    } else if (index >= 2) {
+      className = 'third-selected';
     }
-  }
 
-  menuContainer.append(
-    makeButton(
-      nodeTitle(parent, parent.label || 'Кнопка'),
-      parent.icon,
-      null,
-      'selected'
-    )
-  );
+    menuContainer.append(
+      makeButton(
+        navigationTitle(node, index),
+        node.icon,
+        null,
+        className
+      )
+    );
+  });
 
-  // Якщо є дочірні кнопки — показуємо тільки їх.
+  // Дочірні кнопки беремо тільки з реального дерева.
+  const children = parent.children || [];
+
   if (children.length) {
     children.forEach(child => {
       subOptions.append(
         makeButton(
-          nodeTitle(child, child.label || 'Підкнопка'),
+          nodeTitle(child, child.label || ''),
           child.icon,
           () => {
             setCurrentPath([...currentPath, child.id]);
