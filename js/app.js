@@ -12,7 +12,7 @@ import {
 import {
   currentPath,
   setCurrentPath,
-  getNodeByPath,
+  getDisplayNodeByPath,
   getRootNameById,
   effectiveNode,
   nodeTitle,
@@ -202,7 +202,8 @@ function navigationTitle(node, index) {
 function renderCurrentLevel() {
   clearView();
 
-  const parent = getNodeByPath(currentPath);
+  // Отримуємо вузол з урахуванням прив'язки автомобіля.
+  const parent = getDisplayNodeByPath(currentPath);
 
   // Головний рівень: показуємо всі основні категорії.
   if (!parent) {
@@ -223,13 +224,10 @@ function renderCurrentLevel() {
 
   resetContainer.style.display = 'block';
 
-  // Розташування підкнопок визначається реальним вузлом дерева.
-  updateLayout(parent);
-
   // Відображаємо весь шлях вибору:
-  // DIE TOUREN → TOUR 1 → HIN → ...
+  // DIE TOUREN → TOUR 1 → HIN → пароль авто.
   currentPath.forEach((id, index) => {
-    const node = getNodeByPath(
+    const node = getDisplayNodeByPath(
       currentPath.slice(0, index + 1)
     );
 
@@ -247,9 +245,16 @@ function renderCurrentLevel() {
     );
   });
 
-  // Дочірні кнопки беремо тільки з реального дерева.
-  const children = parent.children || [];
+  // Для відображення дітей беремо прив'язаний автомобіль,
+  // якщо поточна кнопка має vehicleRef.
+  const displayParent = effectiveNode(parent);
+  const children = displayParent.children || [];
 
+  // Розташування дочірніх кнопок визначається вузлом,
+  // вміст якого зараз відображається.
+  updateLayout(displayParent);
+
+  // Якщо є дочірні кнопки, показуємо їх.
   if (children.length) {
     children.forEach(child => {
       subOptions.append(
@@ -267,7 +272,7 @@ function renderCurrentLevel() {
     return;
   }
 
-  // Якщо дочірніх кнопок немає — показуємо таблицю.
+  // Якщо дочірніх кнопок немає — показуємо дані та фото.
   const resolved = mergedEntry(currentPath);
 
   renderTable(

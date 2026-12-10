@@ -1,3 +1,4 @@
+
 'use strict';
 
 import { config, makeNodeId } from './config.js';
@@ -97,24 +98,13 @@ export function resolveVehicle(node) {
 }
 
 // Використовується для відображення даних прив'язаного автомобіля.
-// Не використовувати для пошуку або зміни структури дерева.
+// Не використовувати для зміни реальної структури дерева.
 export function effectiveNode(node) {
   return resolveVehicle(node) || node;
 }
 
-export function nodeTitle(node, fallback = 'Кнопка') {
-  if (!node) return fallback;
-
-  const base = node.label || node.data?.Name || fallback;
-  const vehicle = resolveVehicle(node);
-
-  if (!vehicle) return base;
-
-  return `${base} ${vehicleDisplayName(vehicle)}`;
-}
-
-// Шукаємо вузли тільки в реальному дереві children.
-// vehicleRef не повинен змінювати шлях до дочірніх кнопок.
+// Пошук вузла за шляхом для звичайної структури дерева.
+// Ця функція не переходить за vehicleRef.
 export function getNodeByPath(path) {
   if (!path?.length) return null;
 
@@ -123,6 +113,25 @@ export function getNodeByPath(path) {
 
   for (let i = 1; node && i < path.length; i++) {
     node = (node.children || [])
+      .find(child => child.id === path[i]) || null;
+  }
+
+  return node;
+}
+
+// Пошук вузла для відображення.
+// Якщо поточна кнопка прив'язана до автомобіля,
+// наступний рівень шукається серед дочірніх кнопок автомобіля.
+export function getDisplayNodeByPath(path) {
+  if (!path?.length) return null;
+
+  let node = Object.values(config.categories)
+    .find(item => item.id === path[0]) || null;
+
+  for (let i = 1; node && i < path.length; i++) {
+    const displayParent = effectiveNode(node);
+
+    node = (displayParent.children || [])
       .find(child => child.id === path[i]) || null;
   }
 
@@ -139,12 +148,68 @@ export function getRootNameById(id) {
   return findRootById(id)?.[0] || '';
 }
 
+// Формує дані та фотографії для відображення.
+//
+// Якщо остання кнопка безпосередньо прив'язана до авто,
+// показуємо ті самі дані, що й при виборі цього авто
+// в категорії AUTO.
+//
+// Якщо вибрано дочірню кнопку прив'язаного авто,
+// додаємо дані автомобіля та дані цієї дочірньої кнопки.
 export function mergedEntry(path) {
   const entry = {};
   const images = [];
 
+  if (!path?.length) {
+    return {
+      entry,
+      images,
+      node: null
+    };
+  }
+
+  const lastNode = getDisplayNodeByPath(path);
+
+  if (!lastNode) {
+    return {
+      entry,
+      images,
+      node: null
+    };
+  }
+
+  const linkedVehicle = resolveVehicle(lastNode);
+
+  // Якщо остання кнопка безпосередньо прив'язана до авто,
+  // відтворюємо дані кореня AUTO та вибраного автомобіля.
+  if (linkedVehicle) {
+    const autoEntry = Object.entries(config.categories)
+      .find(([name]) =>
+        name.trim().toLocaleUpperCase('de') === 'AUTO'
+      );
+
+    const autoRoot = autoEntry?.[1];
+
+    if (autoRoot && autoRoot.children?.length) {
+      Object.assign(entry, autoRoot.data || {});
+      images.push(...(autoRoot.images || []));
+    }
+
+    Object.assign(entry, linkedVehicle.data || {});
+    images.push(...(linkedVehicle.images || []));
+
+    return {
+      entry,
+      images,
+      node: linkedVehicle
+    };
+  }
+
+  // Звичайне відображення шляху.
+  // На кожному рівні враховується прив'язаний автомобіль.
   for (let i = 0; i < path.length; i++) {
-    const node = getNodeByPath(path.slice(0, i + 1));
+    const node = getDisplayNodeByPath(path.slice(0, i + 1));
+
     if (!node) continue;
 
     const actual = effectiveNode(node);
@@ -153,14 +218,10 @@ export function mergedEntry(path) {
     images.push(...(actual.images || []));
   }
 
-  const lastNode = path.length
-    ? getNodeByPath(path)
-    : null;
-
   return {
     entry,
     images,
-    node: lastNode ? effectiveNode(lastNode) : null
+    node: effectiveNode(lastNode)
   };
 }
 
