@@ -1,0 +1,13 @@
+project/
+│
+├── index.html
+├── style.css
+├── manifest.json
+├── service-worker.js
+│
+└── js/
+    ├── config.js
+    ├── data.js
+    ├── photos.js
+    ├── editor.js
+    └── app.js

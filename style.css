@@ -109,3 +109,21 @@ main { display: flex; flex-direction: column; max-width: 640px; margin: 0 auto; 
   .row { gap: 8px; }
   .vertical-table { padding: 13px; }
 }
+/* Три колонки */
+#sub-options.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 600px) {
+  #sub-options.grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 380px) {
+  #sub-options.grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
