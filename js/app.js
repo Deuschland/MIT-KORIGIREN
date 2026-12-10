@@ -267,11 +267,10 @@ function renderCurrentLevel() {
         )
       );
     });
-
-    return;
   }
 
-  // Якщо дочірніх кнопок немає — показуємо дані та фото.
+  // Показуємо дані та фотографії поточного рівня,
+  // навіть якщо він має дочірні кнопки.
   const resolved = mergedEntry(currentPath);
 
   renderTable(
