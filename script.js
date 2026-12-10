@@ -1,3 +1,4 @@
+
 'use strict';
 
 const DEFAULT_FIELDS = [
@@ -296,10 +297,12 @@ async function loadPhotoObjectUrl(src) {
 }
 
 function forEachConfigPhoto(targetConfig, callback) {
-  Object.values(targetConfig.categories || {}).forEach(category => {
-    normalizeImages(category).forEach(callback);
-    (category.subOptions || []).forEach(option => normalizeImages(option).forEach(callback));
-  });
+  const visit = node => {
+    if (!node || typeof node !== 'object') return;
+    normalizeImages(node).forEach(callback);
+    (node.children || node.subOptions || []).forEach(visit);
+  };
+  Object.values(targetConfig.categories || {}).forEach(visit);
 }
 
 async function migrateConfigPhotos(targetConfig) {
@@ -382,69 +385,51 @@ function normalizeImages(obj) {
   return obj.images;
 }
 
+function makeNodeId() {
+  return window.crypto?.randomUUID?.() || ('node-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
+}
+
 function sanitizeConfig(raw) {
-  const isPlainObject = value =>
-    value !== null && typeof value === 'object' && !Array.isArray(value);
-
-  if (!isPlainObject(raw) || !Array.isArray(raw.fields) || !isPlainObject(raw.categories)) {
-    return null;
-  }
-
-  // Trim field names and remove empty values and duplicates while preserving order.
-  const fields = [...new Set(
-    raw.fields
-      .filter(f => typeof f === 'string')
-      .map(f => f.trim())
-      .filter(Boolean)
-  )];
+  const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (!isPlainObject(raw) || !Array.isArray(raw.fields) || !isPlainObject(raw.categories)) return null;
+  const fields = [...new Set(raw.fields.filter(f => typeof f === 'string').map(f => f.trim()).filter(Boolean))];
   if (!fields.length) return null;
+
+  const usedIds = new Set();
+  const normalizeNode = (source, root = false) => {
+    if (!isPlainObject(source)) return null;
+    const sourceData = isPlainObject(source.data) ? source.data : source;
+    const data = {};
+    fields.forEach(f => { data[f] = sourceData[f] == null ? '' : String(sourceData[f]); });
+    let id = typeof source.id === 'string' && source.id ? source.id : makeNodeId();
+    while (usedIds.has(id)) id = makeNodeId();
+    usedIds.add(id);
+    const node = {
+      id,
+      label: root ? '' : (typeof source.label === 'string' ? source.label : ''),
+      icon: typeof source.icon === 'string' ? source.icon : '',
+      layout: source.layout === 'grid2' ? 'grid2' : 'list',
+      data,
+      images: normalizeImages(source),
+      children: []
+    };
+    if (typeof source.vehicleRef === 'string' && source.vehicleRef) node.vehicleRef = source.vehicleRef;
+    const oldChildren = Array.isArray(source.children) ? source.children : (Array.isArray(source.subOptions) ? source.subOptions : []);
+    node.children = oldChildren.map(child => normalizeNode(child, false)).filter(Boolean);
+    return node;
+  };
 
   const categories = {};
   Object.entries(raw.categories).forEach(([key, val]) => {
     if (!key.trim() || !isPlainObject(val)) return;
-
-    const sourceData = isPlainObject(val.data) ? val.data : {};
-    const data = {};
-    fields.forEach(field => {
-      const value = sourceData[field];
-      data[field] = value == null ? '' : String(value);
-    });
-
-    const cat = {
-      icon: typeof val.icon === 'string' ? val.icon : '',
-      layout: val.layout === 'grid2' ? 'grid2' : 'list',
-      data,
-      images: normalizeImages(val)
-    };
-
-    if (Array.isArray(val.subOptions)) {
-      cat.subOptions = val.subOptions
-        .filter(isPlainObject)
-        .map(option => {
-          const opt = {
-            label: typeof option.label === 'string' ? option.label : '',
-            icon: typeof option.icon === 'string' ? option.icon : '',
-            images: normalizeImages(option)
-          };
-          fields.forEach(field => {
-            const value = option[field];
-            opt[field] = value == null ? '' : String(value);
-          });
-          return opt;
-        });
-    }
-
-    categories[key] = cat;
+    categories[key] = normalizeNode(val, true);
   });
-
   if (!Object.keys(categories).length) return null;
-
   return {
     title: typeof raw.title === 'string' ? raw.title : 'Tarif Auswahl',
     resetLabel: typeof raw.resetLabel === 'string' ? raw.resetLabel : 'Zurück',
     editLabel: typeof raw.editLabel === 'string' ? raw.editLabel : 'Редагувати',
-    fields,
-    categories
+    fields, categories
   };
 }
 
@@ -470,128 +455,110 @@ function loadConfig() {
 }
 
 let config = loadConfig();
-let currentCategory = null;
-let editorCategory = null;
+let currentPath = [];
+let editorPath = [];
 
 function save() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-  } catch (e) {
-    alert('Не вдалося зберегти налаштування. Можливо, сховище переповнене через великі фото. Видаліть зайві фото або зменште їхню кількість.');
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(config)); }
+  catch (e) { alert('Не вдалося зберегти налаштування. Можливо, сховище переповнене через великі фото. Видаліть зайві фото або зменште їхню кількість.'); }
+}
+
+function allNodes() {
+  const out = [];
+  const visit = (node, parent = null, category = '') => {
+    out.push({ node, parent, category });
+    (node.children || []).forEach(child => visit(child, node, category));
+  };
+  Object.entries(config.categories).forEach(([name, node]) => visit(node, null, name));
+  return out;
+}
+function findNode(id) { return allNodes().find(x => x.node.id === id)?.node || null; }
+function getNodeByPath(path) {
+  if (!path.length) return null;
+  let node = Object.values(config.categories).find(x => x.id === path[0]) || null;
+  for (let i = 1; node && i < path.length; i++) { const owner = effectiveNode(node); node = (owner.children || []).find(x => x.id === path[i]) || null; }
+  return node || null;
+}
+function getParentByPath(path) { return path.length > 1 ? effectiveNode(getNodeByPath(path.slice(0, -1))) : null; }
+function resolveVehicle(node) { return node?.vehicleRef ? findNode(node.vehicleRef) : null; }
+function nodeTitle(node, fallback = 'Кнопка') {
+  const base = node.label || node.data?.Name || fallback;
+  const vehicle = resolveVehicle(node);
+  const vehicleName = vehicle ? (vehicle.label || vehicle.data?.Name || vehicle.data?.['Kostenträger - Name / Ort'] || 'Авто') : '';
+  return vehicleName ? `${base} ${vehicleName}` : base;
+}
+function effectiveNode(node) {
+  const vehicle = resolveVehicle(node);
+  return vehicle || node;
+}
+function mergedEntry(path) {
+  let entry = {};
+  let images = [];
+  let node = null;
+  for (let i = 0; i < path.length; i++) {
+    node = getNodeByPath(path.slice(0, i + 1));
+    if (!node) continue;
+    const actual = effectiveNode(node);
+    Object.assign(entry, actual.data || {});
+    images = images.concat(normalizeImages(actual));
   }
+  return { entry, images, node: path.length ? effectiveNode(getNodeByPath(path)) : null };
 }
 function makeButton(text, icon, handler, cls = '') {
   const b = document.createElement('button');
   b.className = ('icon-button ' + cls).trim();
-  if (icon) {
-    const i = document.createElement('i');
-    i.className = 'fas ' + icon;
-    b.append(i);
-  }
-  const s = document.createElement('span');
-  s.textContent = text;
-  b.append(s);
+  if (icon) { const i = document.createElement('i'); i.className = 'fas ' + icon; b.append(i); }
+  const span = document.createElement('span'); span.textContent = text; b.append(span);
   if (handler) b.addEventListener('click', handler);
   return b;
 }
-
-function clearView() {
-  menuContainer.replaceChildren();
-  subOptions.replaceChildren();
-  output.replaceChildren();
-}
-
+function clearView() { menuContainer.replaceChildren(); subOptions.replaceChildren(); output.replaceChildren(); }
 function renderTable(entry, images = []) {
   output.replaceChildren();
-  const table = document.createElement('div');
-  table.className = 'vertical-table';
-
-
+  const table = document.createElement('div'); table.className = 'vertical-table';
   config.fields.forEach(f => {
-    const v = entry[f];
-    if (v === undefined || String(v).trim() === '') return;
-
-    const row = document.createElement('div');
-    row.className = 'row';
-
-    const l = document.createElement('div');
-    l.className = 'label';
-    l.textContent = f;
-
-    const val = document.createElement('div');
-    val.className = 'value';
-    const fieldName = f.toLocaleLowerCase('de');
-    if (fieldName.includes('nr.') || fieldName.includes('nummer') || fieldName.includes('tarif')) {
-      val.classList.add('highlight');
-    }
-    if (fieldName.includes('statistik')) {
-      val.classList.add('gros');
-    }
-    val.textContent = v;
-
-    row.append(l, val);
-    table.append(row);
+    const v = entry?.[f]; if (v === undefined || String(v).trim() === '') return;
+    const row = document.createElement('div'); row.className = 'row';
+    const label = document.createElement('div'); label.className = 'label'; label.textContent = f;
+    const value = document.createElement('div'); value.className = 'value';
+    const low = f.toLocaleLowerCase('de');
+    if (low.includes('nr.') || low.includes('nummer') || low.includes('tarif')) value.classList.add('highlight');
+    if (low.includes('statistik')) value.classList.add('gros');
+    value.textContent = v; row.append(label, value); table.append(row);
   });
-
-  if (table.children.length) {
-    output.append(table);
-  }
-
+  if (table.children.length) output.append(table);
   if (images.length) {
-    const list = document.createElement('div');
-    list.className = 'detail-images-list';
-    images.forEach((p, i) => {
-      const im = document.createElement('img');
-      im.src = photoDisplaySrc(p.src);
-      im.alt = 'Фото ' + (i + 1);
-      im.className = 'detail-image';
-      im.style.width = (p.width || 100) + '%';
-      list.append(im);
-    });
+    const list = document.createElement('div'); list.className = 'detail-images-list';
+    images.forEach((photo, i) => { const im = document.createElement('img'); im.src = photoDisplaySrc(photo.src); im.alt = 'Фото ' + (i + 1); im.className = 'detail-image'; im.style.width = (photo.width || 100) + '%'; list.append(im); });
     output.append(list);
   }
 }
-
-function renderView(name) {
+function renderCurrentLevel() {
   clearView();
-  const c = config.categories[name];
-  if (!c) return;
-  currentCategory = name;
-  subOptions.classList.toggle('grid-2', c.layout === 'grid2');
-  menuContainer.append(makeButton(name, c.icon, null, 'selected'));
+  const parent = getNodeByPath(currentPath);
+  const activeParent = parent ? effectiveNode(parent) : null;
+  const children = parent ? activeParent.children || [] : Object.entries(config.categories).map(([label, node]) => ({ ...node, _rootLabel: label }));
+  subOptions.classList.toggle('grid-2', !!parent && activeParent.layout === 'grid2');
+  if (!parent) {
+    resetContainer.style.display = 'none';
+    children.forEach(node => menuContainer.append(makeButton(node._rootLabel, node.icon, () => { currentPath = [node.id]; renderCurrentLevel(); })));
+    return;
+  }
   resetContainer.style.display = 'block';
-
-  if (c.subOptions?.length) {
-    c.subOptions.forEach(o =>
-      subOptions.append(makeButton(o.label, o.icon, () => renderSub(o, c)))
-    );
+  const active = effectiveNode(parent);
+  menuContainer.append(makeButton(nodeTitle(parent, 'Вибрано'), parent.icon, null, 'selected'));
+  if (children.length) {
+    children.forEach(child => subOptions.append(makeButton(nodeTitle(child, child.label || 'Підкнопка'), child.icon, () => {
+      currentPath.push(child.id);
+      renderCurrentLevel();
+    })));
   } else {
-    renderTable(c.data || {}, normalizeImages(c));
+    const resolved = mergedEntry(currentPath);
+    renderTable(resolved.entry, resolved.images);
   }
 }
-
-function renderSub(o, c) {
-  subOptions.replaceChildren(makeButton(o.label, o.icon, null, 'sub-selected'));
-  renderTable({ ...c.data, ...o }, [...normalizeImages(c), ...normalizeImages(o)]);
-}
-
-function resetView() {
-  clearView();
-  currentCategory = null;
-  subOptions.classList.remove('grid-2');
-  resetContainer.style.display = 'none';
-  Object.entries(config.categories).forEach(([n, c]) =>
-    menuContainer.append(makeButton(n, c.icon, () => renderView(n)))
-  );
-}
-
-function refresh() {
-  if (currentCategory && config.categories[currentCategory]) {
-    renderView(currentCategory);
-  } else {
-    resetView();
-  }
-}
+function resetView() { currentPath = []; renderCurrentLevel(); }
+function refresh() { renderCurrentLevel(); }
 
 function updateTitle() {
   document.title = config.title;
@@ -599,8 +566,6 @@ function updateTitle() {
   resetBtn.textContent = config.resetLabel;
   editBtn.textContent = editor.classList.contains('open') ? 'Закрити редактор' : config.editLabel;
 }
-
-resetBtn.addEventListener('click', resetView);
 
 function el(tag, attrs = {}, text) {
   const n = document.createElement(tag);
@@ -641,15 +606,12 @@ function section(title) {
   return s;
 }
 
-function getImages(target, index) {
-  const c = config.categories[editorCategory];
-  if (!c) return [];
-  if (target === 'category') return normalizeImages(c);
-  const opt = c.subOptions?.at(Number(index));
-  return opt ? normalizeImages(opt) : [];
+function getImages(nodeId) {
+  const node = findNode(nodeId);
+  return node ? normalizeImages(node) : [];
 }
 
-function photoManager(images, target, index = '') {
+function photoManager(images, nodeId) {
   const box = el('div', { class: 'photo-manager' });
   box.append(el('h4', {}, 'Фотографії під таблицею'));
 
@@ -659,8 +621,8 @@ function photoManager(images, target, index = '') {
     accept: 'image/*',
     multiple: 'multiple'
   });
-  input.dataset.addPhotos = target;
-  if (index !== '') input.dataset.optIndex = String(index);
+  input.dataset.addPhotos = '1';
+  input.dataset.nodeId = nodeId;
   addLabel.append(input);
   box.append(addLabel);
 
@@ -686,8 +648,7 @@ function photoManager(images, target, index = '') {
       value: String(im.width || 100)
     });
     range.dataset.photoResize = String(i);
-    range.dataset.target = target;
-    if (index !== '') range.dataset.optIndex = String(index);
+    range.dataset.nodeId = nodeId;
 
     const val = el('span', {}, (im.width || 100) + '%');
     range.addEventListener('input', () => {
@@ -709,8 +670,7 @@ function photoManager(images, target, index = '') {
       ['↓', 'move-photo-down'],
       ['Видалити', 'remove-photo']
     ].forEach(([txt, act]) => {
-      const extra = { target, photoIndex: String(i) };
-      if (index !== '') extra.optIndex = String(index);
+      const extra = { nodeId, photoIndex: String(i) };
       const b = button(txt, act, extra);
       if (act === 'remove-photo') b.classList.add('danger');
       if ((act === 'move-photo-up' && i === 0) || (act === 'move-photo-down' && i === images.length - 1)) {
@@ -727,151 +687,83 @@ function photoManager(images, target, index = '') {
   box.append(list);
   return box;
 }
+function editorCurrentNode() { return editorPath.length ? getNodeByPath(editorPath) : null; }
 function renderEditor() {
-  const names = Object.keys(config.categories);
-  if (!editorCategory || !config.categories[editorCategory]) {
-    editorCategory = names.at(0) || '';
-  }
+  const roots = Object.keys(config.categories);
+  if (!editorPath.length || !getNodeByPath(editorPath)) editorPath = roots.length ? [config.categories[roots[0]].id] : [];
+  // Resolve category key from the root ID so renaming roots does not break editor navigation.
+  const rootEntry = Object.entries(config.categories).find(([, n]) => n.id === editorPath[0]);
+  if (!rootEntry) editorPath = roots.length ? [config.categories[roots[0]].id] : [];
+  const rootName = Object.entries(config.categories).find(([, n]) => n.id === editorPath[0])?.[0] || '';
+  const node = editorCurrentNode();
+  const contentNode = node ? effectiveNode(node) : null;
   editor.replaceChildren();
-
   const head = el('div', { class: 'editor-heading' });
-  const hgroup = el('div');
-  hgroup.append(
-    el('h2', {}, 'Редактор додатка'),
-    el('p', { class: 'muted' }, 'Зміни зберігаються автоматично на цьому пристрої.')
-  );
-  head.append(hgroup, button('✕', 'close', { class: 'editor-close' }));
-  editor.append(head);
+  const hg = el('div'); hg.append(el('h2', {}, 'Редактор додатка'), el('p', { class: 'muted' }, 'Редагуються вибраний елемент і його безпосередні дочірні кнопки. Зміни зберігаються автоматично.'));
+  head.append(hg, button('✕', 'close', { class: 'editor-close' })); editor.append(head);
+  const general = section('Загальні налаштування'); const gg = el('div', { class: 'editor-grid' });
+  gg.append(field('Назва додатка', config.title, { global: 'title' }), field('Текст кнопки «Назад»', config.resetLabel, { global: 'resetLabel' }), field('Текст кнопки редагування', config.editLabel, { global: 'editLabel' }));
+  general.append(gg); editor.append(general);
 
-  const general = section('Загальні налаштування');
-  const g = el('div', { class: 'editor-grid' });
-  g.append(
-    field('Назва додатка', config.title, { global: 'title' }),
-    field('Текст кнопки «Назад»', config.resetLabel, { global: 'resetLabel' }),
-    field('Текст кнопки редагування', config.editLabel, { global: 'editLabel' })
-  );
-  general.append(g);
-  editor.append(general);
+  const rootsSec = section('Основні кнопки');
+  const rootSelect = el('select'); rootSelect.id = 'editor-category';
+  roots.forEach(name => { const op = el('option', { value: config.categories[name].id }, name); if (config.categories[name].id === editorPath[0]) op.selected = true; rootSelect.append(op); });
+  rootsSec.append(rootSelect, button('＋ Додати основну кнопку', 'add-root')); editor.append(rootsSec);
 
-  const cat = config.categories[editorCategory];
-  const cats = section('Основні кнопки');
-  const catTop = el('div', { class: 'editor-section-title' });
-  const select = el('select');
-  select.id = 'editor-category';
-  names.forEach(n => {
-    const op = el('option', { value: n }, n);
-    if (n === editorCategory) op.selected = true;
-    select.append(op);
-  });
-  catTop.append(select, button('＋ Додати кнопку', 'add-category'));
-  cats.append(catTop);
+  if (node) {
+    const current = section(editorPath.length === 1 ? 'Вибрана основна кнопка' : 'Вибрана вкладена кнопка');
+    const backRow = el('div', { class: 'editor-section-title' });
+    if (editorPath.length > 1) backRow.append(button('← Назад у редакторі', 'editor-back'));
+    backRow.append(el('span', { class: 'muted' }, `Рівень вкладеності: ${editorPath.length}`)); current.append(backRow);
+    const grid = el('div', { class: 'editor-grid' });
+    if (editorPath.length === 1) grid.append(field('Назва кнопки', rootName, { nodeLabel: node.id }));
+    else grid.append(field('Назва кнопки', node.label || '', { nodeLabel: node.id }));
+    grid.append(field('Клас значка', node.icon || '', { nodeIcon: node.id }));
+    const layoutWrap = el('label', { class: 'editor-field' }); layoutWrap.append(el('span', {}, 'Режим дочірніх кнопок'));
+    const layout = el('select'); layout.dataset.nodeLayout = contentNode.id; layout.append(el('option', { value: 'list' }, '1 колонка'), el('option', { value: 'grid2' }, '2 колонки')); layout.value = contentNode.layout || 'list'; layoutWrap.append(layout); grid.append(layoutWrap);
+    config.fields.forEach(f => grid.append(field(f, contentNode.data?.[f] ?? '', { nodeField: contentNode.id, field: f })));
+    current.append(grid, photoManager(normalizeImages(contentNode), contentNode.id));
+    if (editorPath.length === 1) current.append(button('Видалити основну кнопку', 'delete-root', { class: 'danger' }));
+    else current.append(button('Видалити цю кнопку', 'delete-node', { class: 'danger' }));
+    editor.append(current);
 
-  if (cat) {
-    const cg = el('div', { class: 'editor-grid' });
-    cg.append(
-      field('Назва кнопки', editorCategory, { categoryName: '1' }),
-      field('Клас значка', cat.icon || '', { categoryIcon: '1' })
-    );
-    cats.append(cg);
-
-    const layoutWrap = el('label', { class: 'editor-field' });
-    layoutWrap.append(el('span', {}, 'Режим підкнопок'));
-    const layoutSelect = el('select');
-    layoutSelect.dataset.categoryLayout = '1';
-    layoutSelect.append(
-      el('option', { value: 'list' }, '1 колонка'),
-      el('option', { value: 'grid2' }, '2 колонки')
-    );
-    layoutSelect.value = cat.layout || 'list';
-    layoutWrap.append(layoutSelect);
-    cats.append(layoutWrap);
-
-    const fields = el('div', { class: 'editor-grid' });
-    config.fields.forEach(f =>
-      fields.append(field(f, cat.data?.[f] ?? '', { categoryField: f }))
-    );
-    cats.append(
-      el('h4', {}, 'Поля таблиці цієї кнопки'),
-      fields,
-      photoManager(normalizeImages(cat), 'category'),
-      button('Видалити кнопку', 'delete-category', { class: 'danger' })
-    );
-  }
-  editor.append(cats);
-
-  if (cat) {
-    const opts = section('Підкнопки');
-    opts.append(button('＋ Додати підкнопку', 'add-option'));
-    (cat.subOptions || []).forEach((o, i) => {
-      const d = el('details', { class: 'option-editor' });
-      if (i === 0) d.open = true;
-      d.append(el('summary', {}, o.label || 'Підкнопка ' + (i + 1)));
-
-      const grid = el('div', { class: 'editor-grid' });
-      grid.append(
-        field('Назва підкнопки', o.label || '', { optionLabel: String(i) }),
-        field('Клас значка', o.icon || '', { optionIcon: String(i) })
-      );
-      config.fields.forEach(f =>
-        grid.append(field(f, o[f] ?? '', { optionField: String(i), field: f }))
-      );
-
-      d.append(
-        grid,
-        photoManager(normalizeImages(o), 'option', i),
-        button('Видалити підкнопку', 'delete-option', { index: String(i), class: 'danger' })
-      );
-      opts.append(d);
+    const childrenSec = section('Безпосередні дочірні кнопки');
+    childrenSec.append(button('＋ Додати дочірню кнопку', 'add-child'));
+    (contentNode.children || []).forEach(child => {
+      const line = el('div', { class: 'option-editor' });
+      const row = el('div', { class: 'editor-section-title' });
+      row.append(el('strong', {}, nodeTitle(child, 'Нова кнопка')));
+      row.append(button('Відкрити для редагування →', 'open-node', { nodeId: child.id }));
+      line.append(row);
+      if (isTourRoot(rootName) && editorPath.length === 1) {
+        const vehicleField = el('label', { class: 'editor-field' }); vehicleField.append(el('span', {}, 'Автомобіль для цієї підкнопки'));
+        const vehicleSelect = el('select'); vehicleSelect.dataset.vehicleNode = child.id;
+        vehicleSelect.append(el('option', { value: '' }, '— Не прив’язувати —'));
+        getVehicles().forEach(v => { const op = el('option', { value: v.id }, vehicleDisplayName(v)); if (child.vehicleRef === v.id) op.selected = true; vehicleSelect.append(op); });
+        if (child.vehicleRef && !findNode(child.vehicleRef)) vehicleSelect.value = '';
+        vehicleField.append(vehicleSelect); line.append(vehicleField);
+      }
+      childrenSec.append(line);
     });
-    editor.append(opts);
+    editor.append(childrenSec);
   }
 
-  const fs = section('Поля таблиці (рядки)');
-  fs.append(el('p', { class: 'muted' }, 'Назви полів застосовуються до всіх тарифів і підкнопок.'));
+  const fs = section('Поля таблиці (рядки)'); fs.append(el('p', { class: 'muted' }, 'Назви полів застосовуються до всіх вузлів меню.'));
   const fl = el('div', { class: 'field-list' });
-  config.fields.forEach((f, i) => {
-    const line = el('div', { class: 'field-edit' });
-    const inp = el('input', { type: 'text' });
-    inp.value = f;
-    inp.dataset.fieldName = String(i);
-    line.append(inp, button('Видалити', 'delete-field', { index: String(i), class: 'danger small' }));
-    fl.append(line);
-  });
-  fs.append(fl, button('＋ Додати поле', 'add-field'));
-  editor.append(fs);
-
-  const foot = el('div', { class: 'editor-footer' });
-  foot.append(
-    button('Готово — повернутися до додатка', 'close', { class: 'primary-action' }),
-    button('Експортувати налаштування', 'export')
-  );
-  const importLabel = el('label', { class: 'import-button' }, 'Імпортувати налаштування');
-  const file = el('input', { type: 'file', accept: 'application/json' });
-  file.id = 'import-config';
-  importLabel.append(file);
-  foot.append(importLabel);
-  editor.append(foot);
-
+  config.fields.forEach((f, i) => { const line = el('div', { class: 'field-edit' }); const inp = el('input', { type: 'text' }); inp.value = f; inp.dataset.fieldName = String(i); line.append(inp, button('Видалити', 'delete-field', { index: String(i), class: 'danger small' })); fl.append(line); });
+  fs.append(fl, button('＋ Додати поле', 'add-field')); editor.append(fs);
+  const foot = el('div', { class: 'editor-footer' }); foot.append(button('Готово — повернутися до додатка', 'close', { class: 'primary-action' }), button('Експортувати налаштування', 'export'));
+  const importLabel = el('label', { class: 'import-button' }, 'Імпортувати налаштування'); const file = el('input', { type: 'file', accept: 'application/json' }); file.id = 'import-config'; importLabel.append(file); foot.append(importLabel); editor.append(foot);
   updateTitle();
 }
 
-function openEditor() {
-  editor.classList.add('open');
-  editor.setAttribute('aria-hidden', 'false');
-  renderEditor();
+function isTourRoot(name) { return String(name).trim().toLocaleLowerCase('de') === 'die touren'; }
+function getVehicles() {
+  const entry = Object.entries(config.categories).find(([name]) => name.trim().toLocaleUpperCase('de') === 'AUTO');
+  if (!entry) return [];
+  const root = entry[1]; return root.children?.length ? root.children : [root];
 }
-
-function closeEditor() {
-  editor.classList.remove('open');
-  editor.setAttribute('aria-hidden', 'true');
-  save();
-  refresh();
-  updateTitle();
-}
-
-editBtn.addEventListener('click', () =>
-  editor.classList.contains('open') ? closeEditor() : openEditor()
-);
+function vehicleDisplayName(v) { return v.label || v.data?.Name || v.data?.['Kostenträger - Name / Ort'] || v.data?.['Kostenträger-Nr.'] || 'Авто'; }
 
 function fileToDataURL(file) {
   return new Promise((res, rej) => {
@@ -1054,78 +946,101 @@ async function openImageCropper(src, initialWidth = 100) {
       const o = drag.orig;
       const min = 0.06;
 
-let x1 = o.x;
-let y1 = o.y;
-let x2 = o.x + o.w;
-let y2 = o.y + o.h;
-if (drag.handle === 'move') {
-crop.x = Math.max(0, Math.min(1 - o.w, o.x + dx));
-crop.y = Math.max(0, Math.min(1 - o.h, o.y + dy));
-} else {
-if (drag.handle.includes('w')) x1 = Math.max(0, Math.min(x2 - min, o.x + dx));
-if (drag.handle.includes('e')) x2 = Math.min(1, Math.max(x1 + min, o.x + o.w + dx));
-if (drag.handle.includes('n')) y1 = Math.max(0, Math.min(y2 - min, o.y + dy));
-if (drag.handle.includes('s')) y2 = Math.min(1, Math.max(y1 + min, o.y + o.h + dy));
-crop = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+      let x1 = o.x;
+      let y1 = o.y;
+      let x2 = o.x + o.w;
+      let y2 = o.y + o.h;
+
+      if (drag.handle === 'move') {
+        crop.x = Math.max(0, Math.min(1 - o.w, o.x + dx));
+        crop.y = Math.max(0, Math.min(1 - o.h, o.y + dy));
+      } else {
+        if (drag.handle.includes('w')) x1 = Math.max(0, Math.min(x2 - min, o.x + dx));
+        if (drag.handle.includes('e')) x2 = Math.min(1, Math.max(x1 + min, o.x + o.w + dx));
+        if (drag.handle.includes('n')) y1 = Math.max(0, Math.min(y2 - min, o.y + dy));
+        if (drag.handle.includes('s')) y2 = Math.min(1, Math.max(y1 + min, o.y + o.h + dy));
+        crop = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+      }
+      updateCropBox();
+    });
+
+    const endDrag = e => {
+      if (drag && box.hasPointerCapture(e.pointerId)) {
+        box.releasePointerCapture(e.pointerId);
+      }
+      drag = null;
+    };
+    box.addEventListener('pointerup', endDrag);
+    box.addEventListener('pointercancel', endDrag);
+
+    left.addEventListener('click', () => {
+      rotation = (rotation + 270) % 360;
+      crop = { x: 0.05, y: 0.05, w: 0.9, h: 0.9 };
+      draw();
+      if (ratio.value !== 'free') setRatio(ratio.value);
+    });
+
+    right.addEventListener('click', () => {
+      rotation = (rotation + 90) % 360;
+      crop = { x: 0.05, y: 0.05, w: 0.9, h: 0.9 };
+      draw();
+      if (ratio.value !== 'free') setRatio(ratio.value);
+    });
+
+    reset.addEventListener('click', () => {
+      ratio.value = 'free';
+      crop = { x: 0, y: 0, w: 1, h: 1 };
+      updateCropBox();
+    });
+
+    ratio.addEventListener('change', () => setRatio(ratio.value));
+    scale.addEventListener('input', () => {
+      widthPercent = Number(scale.value);
+      scaleVal.textContent = widthPercent + '%';
+    });
+
+    cancel.addEventListener('click', () => {
+      back.remove();
+      resolve(null);
+    });
+
+    apply.addEventListener('click', () => {
+      const sx = Math.round(crop.x * rotCanvas.width);
+      const sy = Math.round(crop.y * rotCanvas.height);
+      const sw = Math.max(1, Math.round(crop.w * rotCanvas.width));
+      const sh = Math.max(1, Math.round(crop.h * rotCanvas.height));
+      const s = Math.min(1, 1400 / Math.max(sw, sh));
+      const out = document.createElement('canvas');
+      out.width = Math.max(1, Math.round(sw * s));
+      out.height = Math.max(1, Math.round(sh * s));
+      out.getContext('2d').drawImage(rotCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      const result = { src: out.toDataURL('image/jpeg', 0.86), width: widthPercent };
+      back.remove();
+      resolve(result);
+    });
+
+    draw();
+  });
 }
-updateCropBox();
-});
-const endDrag = e => {
-if (drag && box.hasPointerCapture(e.pointerId)) {
-box.releasePointerCapture(e.pointerId);
+
+function renameFieldEverywhere(oldName, newName) {
+  allNodes().forEach(({ node }) => {
+    node.data ||= {};
+    if (oldName in node.data) {
+      node.data[newName] = node.data[oldName];
+      delete node.data[oldName];
+    } else {
+      node.data[newName] = '';
+    }
+  });
 }
-drag = null;
-};
-box.addEventListener('pointerup', endDrag);
-box.addEventListener('pointercancel', endDrag);
-left.addEventListener('click', () => {
-rotation = (rotation + 270) % 360;
-crop = { x: 0.05, y: 0.05, w: 0.9, h: 0.9 };
-draw();
-if (ratio.value !== 'free') setRatio(ratio.value);
-});
-right.addEventListener('click', () => {
-rotation = (rotation + 90) % 360;
-crop = { x: 0.05, y: 0.05, w: 0.9, h: 0.9 };
-draw();
-if (ratio.value !== 'free') setRatio(ratio.value);
-});
-reset.addEventListener('click', () => {
-ratio.value = 'free';
-crop = { x: 0, y: 0, w: 1, h: 1 };
-updateCropBox();
-});
-ratio.addEventListener('change', () => setRatio(ratio.value));
-scale.addEventListener('input', () => {
-widthPercent = Number(scale.value);
-scaleVal.textContent = widthPercent + '%';
-});
-cancel.addEventListener('click', () => {
-back.remove();
-resolve(null);
-});
-apply.addEventListener('click', () => {
-const sx = Math.round(crop.x * rotCanvas.width);
-const sy = Math.round(crop.y * rotCanvas.height);
-const sw = Math.max(1, Math.round(crop.w * rotCanvas.width));
-const sh = Math.max(1, Math.round(crop.h * rotCanvas.height));
-const s = Math.min(1, 1400 / Math.max(sw, sh));
-const out = document.createElement('canvas');
-out.width = Math.max(1, Math.round(sw * s));
-out.height = Math.max(1, Math.round(sh * s));
-out.getContext('2d').drawImage(rotCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
-const result = { src: out.toDataURL('image/jpeg', 0.86), width: widthPercent };
-back.remove();
-resolve(result);
-});
-draw();
-});
-}
+
 editor.addEventListener('change', async e => {
   const t = e.target;
 
   if (t.id === 'editor-category') {
-    editorCategory = t.value;
+    const root = findNode(t.value);
+    if (root) editorPath = [root.id];
     renderEditor();
     return;
   }
@@ -1137,134 +1052,123 @@ editor.addEventListener('change', async e => {
     return;
   }
 
-  if (t.dataset.categoryName) {
-    const old = editorCategory;
-    const n = t.value.trim();
-    if (!n) return;
-    if (n !== old && config.categories[n]) {
-      alert('Така кнопка вже існує.');
-      t.value = old;
-      return;
+  if (t.dataset.nodeLabel) {
+    const node = findNode(t.dataset.nodeLabel);
+    if (!node) return;
+    const value = t.value.trim();
+
+    if (editorPath.length === 1) {
+      const old = Object.entries(config.categories).find(([, n]) => n.id === node.id)?.[0];
+      if (!value || (value !== old && config.categories[value])) {
+        alert('Назва порожня або вже використовується.');
+        renderEditor();
+        return;
+      }
+      if (old !== value) {
+        const entries = Object.entries(config.categories).map(([k, v]) => [k === old ? value : k, v]);
+        config.categories = Object.fromEntries(entries);
+      }
+    } else {
+      node.label = value;
     }
-    const entries = Object.entries(config.categories).map(([k, v]) => [k === old ? n : k, v]);
-    config.categories = Object.fromEntries(entries);
-    if (currentCategory === old) currentCategory = n;
-    editorCategory = n;
+
     save();
     renderEditor();
     refresh();
     return;
   }
 
-  if (t.dataset.categoryIcon) {
-    config.categories[editorCategory].icon = t.value.trim();
+  if (t.dataset.nodeIcon) {
+    const n = findNode(t.dataset.nodeIcon);
+    if (n) n.icon = t.value.trim();
+    save();
+    refresh();
+    return;
+  }
+
+  if (t.dataset.nodeLayout) {
+    const n = findNode(t.dataset.nodeLayout);
+    if (n) n.layout = t.value === 'grid2' ? 'grid2' : 'list';
+    save();
+    refresh();
+    return;
+  }
+
+  if (t.dataset.nodeField !== undefined) {
+    const n = findNode(t.dataset.nodeField);
+    if (n) n.data[t.dataset.field] = t.value;
     save();
     return;
   }
 
-  if (t.dataset.categoryLayout) {
-    config.categories[editorCategory].layout = t.value === 'grid2' ? 'grid2' : 'list';
+  if (t.dataset.vehicleNode) {
+    const n = findNode(t.dataset.vehicleNode);
+    if (n) {
+      if (t.value) n.vehicleRef = t.value;
+      else delete n.vehicleRef;
+    }
     save();
-    if (currentCategory === editorCategory) refresh();
-    return;
-  }
-
-  if (t.dataset.categoryField !== undefined) {
-    config.categories[editorCategory].data[t.dataset.categoryField] = t.value;
-    save();
-    return;
-  }
-
-  if (t.dataset.optionLabel !== undefined) {
-    config.categories[editorCategory].subOptions.at(Number(t.dataset.optionLabel)).label = t.value;
-    save();
-    return;
-  }
-
-  if (t.dataset.optionIcon !== undefined) {
-    config.categories[editorCategory].subOptions.at(Number(t.dataset.optionIcon)).icon = t.value.trim();
-    save();
-    return;
-  }
-
-  if (t.dataset.optionField !== undefined) {
-    config.categories[editorCategory].subOptions.at(Number(t.dataset.optionField))[t.dataset.field] = t.value;
-    save();
+    renderEditor();
+    refresh();
     return;
   }
 
   if (t.dataset.fieldName !== undefined) {
     const i = Number(t.dataset.fieldName);
-    const old = config.fields.at(i);
-    const n = t.value.trim();
-    if (!n || config.fields.some((x, j) => x === n && j !== i)) {
+    const old = config.fields[i];
+    const name = t.value.trim();
+
+    if (!name || config.fields.some((x, j) => x === name && j !== i)) {
       alert('Назва поля порожня або вже використовується.');
       renderEditor();
       return;
     }
-    config.fields[i] = n;
-    Object.values(config.categories).forEach(c => {
-      c.data ||= {};
-      if (old in c.data) {
-        c.data[n] = c.data[old];
-        delete c.data[old];
-      } else {
-        c.data[n] = '';
-      }
-      (c.subOptions || []).forEach(o => {
-        if (old in o) {
-          o[n] = o[old];
-          delete o[old];
-        } else {
-          o[n] = '';
-        }
-      });
-    });
+
+    config.fields[i] = name;
+    renameFieldEverywhere(old, name);
     save();
     renderEditor();
     return;
   }
 
   if (t.dataset.addPhotos) {
+    const arr = getImages(t.dataset.nodeId);
     const files = Array.from(t.files || []);
-    const arr = getImages(t.dataset.addPhotos, t.dataset.optIndex);
+
     try {
       for (const f of files) {
         if (!f.type.startsWith('image/')) continue;
-        try {
-          const edited = await openImageCropper(await fileToDataURL(f));
-          if (edited) arr.push({ src: await storePhotoDataURL(edited.src), width: edited.width });
-        } catch (err) {
-          console.error(err);
-          alert('Не вдалося відкрити це фото.');
-        }
+        const edited = await openImageCropper(await fileToDataURL(f));
+        if (edited) arr.push({ src: await storePhotoDataURL(edited.src), width: edited.width });
       }
       save();
+    } catch (err) {
+      console.error(err);
+      alert('Не вдалося обробити фото.');
     } finally {
       t.value = '';
     }
+
     renderEditor();
     return;
   }
 
   if (t.id === 'import-config' && t.files?.length) {
     try {
-      const fileItem = t.files.item(0);
-      const parsed = JSON.parse(await fileItem.text());
+      const parsed = JSON.parse(await t.files[0].text());
       const validated = sanitizeConfig(parsed);
-      if (!validated) {
-        throw new Error('Invalid config structure');
-      }
+      if (!validated) throw new Error('Invalid config');
       await migrateConfigPhotos(validated);
       config = validated;
+      editorPath = Object.keys(config.categories).length ? [Object.values(config.categories)[0].id] : [];
+      currentPath = [];
       await deleteUnreferencedPhotos();
-      editorCategory = Object.keys(config.categories).at(0) || '';
-      currentCategory = null;
       save();
       renderEditor();
       refresh();
       alert('Налаштування успішно імпортовано.');
     } catch (err) {
+      console.error(err);
       alert('Файл налаштувань пошкоджений або має неправильний формат.');
     } finally {
       t.value = '';
@@ -1276,158 +1180,180 @@ editor.addEventListener('click', async e => {
   const b = e.target.closest('[data-action]');
   if (!b) return;
 
-  const a = b.dataset.action;
-  const c = config.categories[editorCategory];
+  const action = b.dataset.action;
+  const node = editorCurrentNode();
 
-  if (a === 'close') {
+  if (action === 'close') {
     closeEditor();
     return;
   }
 
-  if (a === 'add-category') {
-    let n = 'Нова кнопка';
+  if (action === 'editor-back') {
+    editorPath.pop();
+    renderEditor();
+    return;
+  }
+
+  if (action === 'open-node') {
+    const child = findNode(b.dataset.nodeId);
+    if (child) {
+      editorPath.push(child.id);
+      renderEditor();
+    }
+    return;
+  }
+
+  if (action === 'add-root') {
+    let name = 'Нова кнопка';
     let i = 2;
-    while (config.categories[n]) n = 'Нова кнопка ' + i++;
-    config.categories[n] = {
+    while (config.categories[name]) name = 'Нова кнопка ' + i++;
+    config.categories[name] = {
+      id: makeNodeId(),
+      label: '',
       icon: '',
       layout: 'list',
       data: Object.fromEntries(config.fields.map(f => [f, ''])),
-      images: []
+      images: [],
+      children: []
     };
-    editorCategory = n;
+    editorPath = [config.categories[name].id];
     save();
     renderEditor();
     return;
   }
 
-  if (a === 'delete-category') {
-    if (confirm('Видалити кнопку «' + editorCategory + '» та всі її дані?')) {
-      delete config.categories[editorCategory];
-      if (currentCategory === editorCategory) currentCategory = null;
-      editorCategory = Object.keys(config.categories).at(0) || '';
-      save();
-      await deleteUnreferencedPhotos();
-      renderEditor();
-      refresh();
+  if (action === 'delete-root' || action === 'delete-node') {
+    if (!confirm('Видалити цю кнопку та всі її вкладені дані?')) return;
+
+    if (editorPath.length === 1) {
+      const key = Object.keys(config.categories).find(k => config.categories[k].id === editorPath[0]);
+      if (key) delete config.categories[key];
+      editorPath = [];
+    } else {
+      const parent = getParentByPath(editorPath);
+      if (parent) parent.children = parent.children.filter(x => x.id !== editorPath.at(-1));
+      editorPath.pop();
     }
+
+    save();
+    await deleteUnreferencedPhotos();
+    renderEditor();
+    refresh();
     return;
   }
 
-  if (a === 'add-option') {
-    c.subOptions ||= [];
-    c.subOptions.push({
+  if (action === 'add-child') {
+    if (!node) return;
+    const target = effectiveNode(node);
+    target.children ||= [];
+    target.children.push({
+      id: makeNodeId(),
       label: 'Нова підкнопка',
       icon: '',
+      layout: 'list',
+      data: Object.fromEntries(config.fields.map(f => [f, ''])),
       images: [],
-      ...Object.fromEntries(config.fields.map(f => [f, '']))
+      children: []
     });
     save();
     renderEditor();
     return;
   }
 
-  if (a === 'delete-option') {
-    if (confirm('Видалити цю підкнопку?')) {
-      c.subOptions.splice(Number(b.dataset.index), 1);
-      save();
-      await deleteUnreferencedPhotos();
-      renderEditor();
-    }
-    return;
-  }
-
-  if (['edit-photo', 'move-photo-up', 'move-photo-down', 'remove-photo'].includes(a)) {
-    const arr = getImages(b.dataset.target, b.dataset.optIndex);
+  if (['edit-photo', 'move-photo-up', 'move-photo-down', 'remove-photo'].includes(action)) {
+    const arr = getImages(b.dataset.nodeId);
     const i = Number(b.dataset.photoIndex);
-    if (!arr.at(i)) return;
+    if (!arr[i]) return;
 
-    if (a === 'edit-photo') {
-      const p = await openImageCropper(await loadPhotoObjectUrl(arr.at(i).src), arr.at(i).width || 100);
-      if (p) arr[i] = { src: await storePhotoDataURL(p.src), width: p.width };
+    if (action === 'edit-photo') {
+      const edited = await openImageCropper(await loadPhotoObjectUrl(arr[i].src), arr[i].width || 100);
+      if (edited) arr[i] = { src: await storePhotoDataURL(edited.src), width: edited.width };
     }
-    if (a === 'move-photo-up' && i > 0) {
-      const prev = arr.at(i - 1);
-      arr[i - 1] = arr.at(i);
-      arr[i] = prev;
-    }
-    if (a === 'move-photo-down' && i < arr.length - 1) {
-      const next = arr.at(i + 1);
-      arr[i + 1] = arr.at(i);
-      arr[i] = next;
-    }
-    if (a === 'remove-photo') {
-      arr.splice(i, 1);
-    }
+
+    if (action === 'move-photo-up' && i > 0) [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]];
+    if (action === 'move-photo-down' && i < arr.length - 1) [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]];
+    if (action === 'remove-photo') arr.splice(i, 1);
 
     save();
-    if (a === 'remove-photo' || a === 'edit-photo') await deleteUnreferencedPhotos();
+    if (action === 'remove-photo' || action === 'edit-photo') await deleteUnreferencedPhotos();
     renderEditor();
     return;
   }
 
-  if (a === 'add-field') {
-    let n = 'Нове поле';
+  if (action === 'add-field') {
+    let name = 'Нове поле';
     let i = 2;
-    while (config.fields.includes(n)) n = 'Нове поле ' + i++;
-    config.fields.push(n);
-    Object.values(config.categories).forEach(x => {
-      x.data ||= {};
-      x.data[n] = '';
-      (x.subOptions || []).forEach(o => {
-        o[n] = '';
-      });
-    });
+    while (config.fields.includes(name)) name = 'Нове поле ' + i++;
+    config.fields.push(name);
+    allNodes().forEach(({ node }) => node.data[name] = '');
     save();
     renderEditor();
     return;
   }
 
-  if (a === 'delete-field') {
+  if (action === 'delete-field') {
     const i = Number(b.dataset.index);
-    const f = config.fields.at(i);
+    const name = config.fields[i];
     if (config.fields.length === 1) {
       alert('Має залишитися хоча б одне поле.');
       return;
     }
-    if (confirm('Видалити поле «' + f + '» з усіх таблиць?')) {
+    if (confirm(`Видалити поле «${name}» з усіх таблиць?`)) {
       config.fields.splice(i, 1);
-      Object.values(config.categories).forEach(x => {
-        delete x.data?.[f];
-        (x.subOptions || []).forEach(o => delete o[f]);
-      });
+      allNodes().forEach(({ node }) => delete node.data[name]);
       save();
       renderEditor();
     }
     return;
   }
 
-  if (a === 'export') {
+  if (action === 'export') {
     try {
-      const exportConfig = await makeExportConfig();
-      const blob = new Blob([JSON.stringify(exportConfig, null, 2)], { type: 'application/json' });
+      const exported = await makeExportConfig();
+      const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
-      const link = el('a', { href: url, download: 'tarif20-off-settings.json' });
-      link.click();
+      const a = el('a', { href: url, download: 'tarif20-off-settings.json' });
+      a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) {
-      console.error('Export failed:', error);
+    } catch (err) {
+      console.error(err);
       alert('Не вдалося експортувати налаштування з фотографіями.');
     }
   }
 });
 
+resetBtn.addEventListener('click', () => {
+  if (currentPath.length > 1) currentPath.pop();
+  else currentPath = [];
+  renderCurrentLevel();
+});
+
+function openEditor() {
+  editor.classList.add('open');
+  editor.setAttribute('aria-hidden', 'false');
+  renderEditor();
+}
+
+function closeEditor() {
+  editor.classList.remove('open');
+  editor.setAttribute('aria-hidden', 'true');
+  save();
+  refresh();
+  updateTitle();
+}
+
+editBtn.addEventListener('click', () => editor.classList.contains('open') ? closeEditor() : openEditor());
+
 (async () => {
-  const originalConfig = clone(config);
+  const original = clone(config);
   try {
     await migrateConfigPhotos(config);
     save();
-    if (navigator.storage?.persist) {
-      navigator.storage.persist().catch(() => {});
-    }
-  } catch (error) {
-    config = originalConfig;
-    console.error('Photo storage initialization failed:', error);
-    alert('Не вдалося ініціалізувати IndexedDB. Старі фотографії залишено у попередньому сховищі; перевірте підтримку IndexedDB та повторіть спробу.');
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  } catch (err) {
+    config = original;
+    console.error('Photo storage initialization failed:', err);
+    alert('Не вдалося ініціалізувати IndexedDB. Перевірте підтримку IndexedDB та повторіть спробу.');
   }
   updateTitle();
   resetView();
@@ -1436,43 +1362,37 @@ editor.addEventListener('click', async e => {
 if ('serviceWorker' in navigator) {
   let updatePromptShown = false;
   let reloadingForUpdate = false;
+  let currentRegistration = null;
 
   const promptForUpdate = registration => {
-    if (!registration || !registration.waiting || updatePromptShown) return;
+    if (!registration?.waiting || updatePromptShown) return;
     updatePromptShown = true;
-
     if (confirm('Доступна нова версія. Оновити сторінку?')) {
       registration.waiting.postMessage({ type: 'SKIP_WAITING' });
     }
   };
 
   navigator.serviceWorker.addEventListener('message', event => {
-    if (event.data?.type === 'NEW_VERSION_AVAILABLE') {
-      promptForUpdate(currentRegistration);
+    if (event.data?.type === 'NEW_VERSION_AVAILABLE') promptForUpdate(currentRegistration);
+  });
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!reloadingForUpdate) {
+      reloadingForUpdate = true;
+      location.reload();
     }
   });
 
-  let currentRegistration = null;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloadingForUpdate) return;
-    reloadingForUpdate = true;
-    location.reload();
-  });
+  navigator.serviceWorker.register('./service-worker.js').then(reg => {
+    currentRegistration = reg;
+    if (reg.waiting) promptForUpdate(reg);
 
-  navigator.serviceWorker.register('./service-worker.js')
-    .then(registration => {
-      currentRegistration = registration;
-      if (registration.waiting) promptForUpdate(registration);
-
-      registration.addEventListener('updatefound', () => {
-        const installing = registration.installing;
-        if (!installing) return;
-        installing.addEventListener('statechange', () => {
-          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-            promptForUpdate(registration);
-          }
-        });
+    reg.addEventListener('updatefound', () => {
+      const installing = reg.installing;
+      if (!installing) return;
+      installing.addEventListener('statechange', () => {
+        if (installing.state === 'installed' && navigator.serviceWorker.controller) promptForUpdate(reg);
       });
-    })
-    .catch(error => console.warn('Service worker:', error));
+    });
+  }).catch(err => console.warn('Service worker:', err));
 }

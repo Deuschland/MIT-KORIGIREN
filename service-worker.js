@@ -1,7 +1,8 @@
+
 'use strict';
 
 const CACHE_PREFIX = 'tarif-cache-';
-const CACHE_NAME = `${CACHE_PREFIX}v10`;
+const CACHE_NAME = `${CACHE_PREFIX}v11`;
 
 // These files are required for the application shell to work offline.
 const CORE_FILES = [
@@ -30,10 +31,15 @@ self.addEventListener('install', event => {
       OPTIONAL_FILES.map(url => cache.add(url))
     );
 
-    // Tell open clients that an update is ready. The page asks the user before
-    // telling this worker to activate, so the current session is not interrupted.
-    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    clients.forEach(client => client.postMessage({ type: 'NEW_VERSION_AVAILABLE' }));
+    // Tell open clients that an update is ready.
+    const clients = await self.clients.matchAll({
+      type: 'window',
+      includeUncontrolled: true
+    });
+
+    clients.forEach(client => {
+      client.postMessage({ type: 'NEW_VERSION_AVAILABLE' });
+    });
   })());
 });
 
@@ -46,44 +52,60 @@ self.addEventListener('message', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
+
     await Promise.all(
       keys
-        .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+        .filter(key =>
+          key.startsWith(CACHE_PREFIX) &&
+          key !== CACHE_NAME
+        )
         .map(key => caches.delete(key))
     );
+
     await self.clients.claim();
   })());
 });
 
 self.addEventListener('fetch', event => {
   const request = event.request;
+
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+
   if (url.origin !== self.location.origin) return;
 
   event.respondWith((async () => {
     try {
       const response = await fetch(request);
+
       if (response && response.status === 200) {
         const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => {});
+
+        caches.open(CACHE_NAME)
+          .then(cache => cache.put(request, copy))
+          .catch(() => {});
       }
+
       return response;
     } catch (error) {
       const cached = await caches.match(request);
+
       if (cached) return cached;
 
       // Only navigation requests may fall back to the application document.
       if (request.mode === 'navigate') {
         const appShell = await caches.match('./index.html');
+
         if (appShell) return appShell;
       }
 
       return new Response('Offline resource unavailable', {
         status: 503,
         statusText: 'Service Unavailable',
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8'
+        }
       });
     }
   })());
