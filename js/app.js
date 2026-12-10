@@ -41,6 +41,24 @@ const editBtn = $('edit-button');
 const editor = $('editor-panel');
 const appTitle = $('app-title');
 
+// Класи кольорів для кожного рівня навігації.
+// Після 9-го рівня палітра повторюється по колу.
+const levelClasses = [
+  'selected',
+  'sub-selected',
+  'third-selected',
+  'fourth-selected',
+  'fifth-selected',
+  'sixth-selected',
+  'seventh-selected',
+  'eighth-selected',
+  'ninth-selected'
+];
+
+function getLevelClass(index) {
+  return levelClasses[index % levelClasses.length];
+}
+
 function makeButton(text, icon, handler, className = '') {
   const button = document.createElement('button');
 
@@ -209,19 +227,15 @@ function renderCurrentLevel() {
   updateLayout(parent);
 
   // Відображаємо весь шлях вибору:
-  // DIE TOUREN → TOUR 1 → HIN.
+  // DIE TOUREN → TOUR 1 → HIN → ...
   currentPath.forEach((id, index) => {
-    const node = getNodeByPath(currentPath.slice(0, index + 1));
+    const node = getNodeByPath(
+      currentPath.slice(0, index + 1)
+    );
 
     if (!node) return;
 
-    let className = 'selected';
-
-    if (index === 1) {
-      className = 'sub-selected';
-    } else if (index >= 2) {
-      className = 'third-selected';
-    }
+    const className = getLevelClass(index);
 
     menuContainer.append(
       makeButton(
