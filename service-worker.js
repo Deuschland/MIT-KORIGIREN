@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'tarif-cache-';
-const CACHE_NAME = `${CACHE_PREFIX}v18`;
+const CACHE_NAME = `${CACHE_PREFIX}v19`;
 
 const CORE_FILES = [
   './',
