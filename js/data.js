@@ -103,6 +103,18 @@ export function effectiveNode(node) {
   return resolveVehicle(node) || node;
 }
 
+// Назва кнопки з урахуванням прив'язаного автомобіля.
+export function nodeTitle(node, fallback = 'Кнопка') {
+  if (!node) return fallback;
+
+  const base = node.label || node.data?.Name || fallback;
+  const vehicle = resolveVehicle(node);
+
+  if (!vehicle) return base;
+
+  return `${base} ${vehicleDisplayName(vehicle)}`;
+}
+
 // Пошук вузла за шляхом для звичайної структури дерева.
 // Ця функція не переходить за vehicleRef.
 export function getNodeByPath(path) {
