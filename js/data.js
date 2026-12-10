@@ -1,4 +1,3 @@
-
 'use strict';
 
 import { config, makeNodeId } from './config.js';
@@ -89,7 +88,7 @@ export function resolveVehicle(node) {
   // Захист від прив'язки вузла до самого себе.
   if (vehicle.id === node.id) return null;
 
-  // Дозволяємо прив'язувати тільки вузли з категорії AUTO.
+  // Дозволяємо прив'язувати тільки вузли зі списку AUTO.
   if (!getVehicles().some(item => item.id === vehicle.id)) {
     return null;
   }

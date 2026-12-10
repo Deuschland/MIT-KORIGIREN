@@ -510,6 +510,8 @@ function renderSelectedNode() {
 }
 
 function renderChildren(node, rootName) {
+  // Структуру завжди беремо з реального вузла,
+  // а не з effectiveNode(node).
   const children = node.children || [];
 
   const childrenSection = section(
@@ -593,6 +595,17 @@ function renderChildren(node, rootName) {
     );
 
     line.append(row);
+
+    // НОВЕ: поле для редагування назви кожної підкнопки.
+    line.append(
+      field(
+        'Назва підкнопки',
+        child.label || '',
+        {
+          nodeLabel: child.id
+        }
+      )
+    );
 
     const controls = el('div', {
       class: 'photo-buttons-row'
@@ -856,7 +869,11 @@ async function handleChange(event) {
 
     if (!node) return;
 
-    if (editorPath.length === 1) {
+    // Визначаємо кореневу кнопку за її реальним ID.
+    // Довжина editorPath не використовується для цього рішення.
+    const rootEntry = findRootById(node.id);
+
+    if (rootEntry) {
       renameRoot(node.id, target.value);
     } else {
       node.label = target.value.trim();
