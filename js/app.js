@@ -187,8 +187,7 @@ function updateLayout(parent) {
   );
 }
 
-// Назва кнопки навігації без підстановки автомобіля
-// і без слів-заповнювачів.
+// Назва кнопки з урахуванням прив'язаного автомобіля.
 function navigationTitle(node, index) {
   if (!node) return '';
 
@@ -196,7 +195,7 @@ function navigationTitle(node, index) {
     return getRootNameById(node.id) || node.label || '';
   }
 
-  return node.label || node.data?.Name || '';
+  return nodeTitle(node, node.label || node.data?.Name || '');
 }
 
 function renderCurrentLevel() {
@@ -225,7 +224,7 @@ function renderCurrentLevel() {
   resetContainer.style.display = 'block';
 
   // Відображаємо весь шлях вибору:
-  // DIE TOUREN → TOUR 1 → HIN → пароль авто.
+  // DIE TOUREN → TOUR 1 → HIN → номер авто.
   currentPath.forEach((id, index) => {
     const node = getDisplayNodeByPath(
       currentPath.slice(0, index + 1)
