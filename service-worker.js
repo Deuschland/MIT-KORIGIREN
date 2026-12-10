@@ -1,7 +1,8 @@
+
 'use strict';
 
 const CACHE_PREFIX = 'tarif-cache-';
-const CACHE_NAME = `${CACHE_PREFIX}v21`;
+const CACHE_NAME = `${CACHE_PREFIX}v22`;
 
 const CORE_FILES = [
   './',
@@ -96,7 +97,7 @@ self.addEventListener('fetch', event => {
         if (fallback) return fallback;
       }
 
-      return new Response('Offline – Datei nicht verfügbar.', {
+      return new Response('Offline – Datei не доступна.', {
         status: 503,
         headers: {
           'Content-Type': 'text/plain; charset=utf-8'
