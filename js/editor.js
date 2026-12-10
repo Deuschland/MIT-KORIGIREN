@@ -19,9 +19,11 @@ import {
   findNode,
   findRootById,
   getNodeByPath,
+  getDisplayNodeByPath,
   getParentByPath,
   getRootNameById,
   effectiveNode,
+  resolveVehicle,
   nodeTitle,
   isTourRoot,
   isAutoNode,
@@ -116,9 +118,11 @@ function section(title) {
   return node;
 }
 
+// Повертає вузол для редактора з урахуванням віртуального шляху
+// через vehicleRef. Сам вузол залишається реальним об'єктом дерева.
 function editorCurrentNode() {
   return editorPath.length
-    ? getNodeByPath(editorPath)
+    ? getDisplayNodeByPath(editorPath)
     : null;
 }
 
@@ -131,6 +135,30 @@ function currentRootEntry() {
 function getImages(nodeId) {
   const node = findNode(nodeId);
   return node ? normalizeImages(node) : [];
+}
+
+// Видалення за ID реального вузла.
+// Потрібне для віртуального шляху до дочірньої кнопки AUTO,
+// яка не є фізичною дочірньою кнопкою TOUR.
+function deleteEditorNode(path) {
+  if (!path?.length) return false;
+
+  if (path.length === 1) {
+    return deleteNodeByPath(path);
+  }
+
+  const targetId = path[path.length - 1];
+
+  const parentEntry = allNodes().find(({ node }) =>
+    (node.children || []).some(child => child.id === targetId)
+  );
+
+  if (!parentEntry) return false;
+
+  parentEntry.node.children = (parentEntry.node.children || [])
+    .filter(child => child.id !== targetId);
+
+  return true;
 }
 
 function photoManager(images, nodeId) {
@@ -379,6 +407,79 @@ function renderRootList() {
   editor.append(rootSection);
 }
 
+// Повертає шлях до реального вузла автомобіля в категорії AUTO.
+function getVehicleEditorPath(vehicleId) {
+  const autoEntry = Object.entries(config.categories)
+    .find(([name]) =>
+      name.trim().toLocaleUpperCase('de') === 'AUTO'
+    );
+
+  if (!autoEntry) return null;
+
+  const autoRoot = autoEntry[1];
+
+  if (autoRoot.id === vehicleId) {
+    return [autoRoot.id];
+  }
+
+  const vehicle = (autoRoot.children || [])
+    .find(child => child.id === vehicleId);
+
+  if (vehicle) {
+    return [autoRoot.id, vehicle.id];
+  }
+
+  return null;
+}
+
+// Селектор автомобіля для конкретного вузла.
+function createVehicleSelect(targetNode, labelText = 'Прив’язаний автомобіль') {
+  const vehicleField = el('label', {
+    class: 'editor-field'
+  });
+
+  vehicleField.append(
+    el('span', {}, labelText)
+  );
+
+  const select = el('select');
+
+  select.dataset.vehicleNode = targetNode.id;
+
+  select.append(
+    el('option', { value: '' }, '— Не прив’язувати —')
+  );
+
+  const vehicles = getVehicles();
+
+  vehicles.forEach(vehicle => {
+    const option = el(
+      'option',
+      { value: vehicle.id },
+      vehicleDisplayName(vehicle)
+    );
+
+    if (targetNode.vehicleRef === vehicle.id) {
+      option.selected = true;
+    }
+
+    select.append(option);
+  });
+
+  if (
+    targetNode.vehicleRef &&
+    !vehicles.some(vehicle =>
+      vehicle.id === targetNode.vehicleRef
+    )
+  ) {
+    select.value = '';
+  }
+
+  vehicleField.append(select);
+
+  return vehicleField;
+}
+
 function renderSelectedNode() {
   const node = editorCurrentNode();
 
@@ -386,7 +487,12 @@ function renderSelectedNode() {
 
   const rootEntry = currentRootEntry();
   const rootName = rootEntry?.[0] || '';
-  const contentNode = effectiveNode(node);
+
+  const linkedVehicle = resolveVehicle(node);
+
+  // Дані таблиці та фотографії беруться з прив'язаного авто.
+  // Власні іконка та layout залишаються налаштуваннями поточного вузла.
+  const contentNode = linkedVehicle || node;
 
   const current = section(
     editorPath.length === 1
@@ -436,9 +542,10 @@ function renderSelectedNode() {
     );
   }
 
+  // Іконка належить поточній кнопці, а не автомобілю.
   grid.append(
-    field('Клас значка', contentNode.icon || '', {
-      nodeIcon: contentNode.id
+    field('Клас значка', node.icon || '', {
+      nodeIcon: node.id
     })
   );
 
@@ -452,7 +559,7 @@ function renderSelectedNode() {
 
   const layout = el('select');
 
-  layout.dataset.nodeLayout = contentNode.id;
+  layout.dataset.nodeLayout = node.id;
 
   [
     ['list', '1 колонка'],
@@ -462,10 +569,47 @@ function renderSelectedNode() {
     layout.append(el('option', { value }, label));
   });
 
-  layout.value = contentNode.layout || 'list';
+  layout.value = node.layout || 'list';
 
   layoutWrap.append(layout);
   grid.append(layoutWrap);
+
+  // Селектор усередині картки прив'язаного вузла.
+  if (
+    linkedVehicle &&
+    isTourRoot(rootName) &&
+    (editorPath.length === 2 || editorPath.length === 3)
+  ) {
+    grid.append(
+      createVehicleSelect(node)
+    );
+  }
+
+  current.append(grid);
+
+  if (linkedVehicle) {
+    const infoBox = el('div', {
+      class: 'option-editor'
+    });
+
+    const infoRow = el('div', {
+      class: 'editor-section-title'
+    });
+
+    infoRow.append(
+      el(
+        'span',
+        { class: 'muted' },
+        `Поля таблиці та фотографії нижче належать автомобілю «${vehicleDisplayName(linkedVehicle)}». Власні назва, іконка та структура цієї кнопки зберігаються окремо.`
+      ),
+      button('Перейти до авто в AUTO →', 'jump-to-vehicle', {
+        vehicleId: linkedVehicle.id
+      })
+    );
+
+    infoBox.append(infoRow);
+    current.append(infoBox);
+  }
 
   config.fields.forEach(name => {
     grid.append(
@@ -481,7 +625,6 @@ function renderSelectedNode() {
   });
 
   current.append(
-    grid,
     photoManager(
       normalizeImages(contentNode),
       contentNode.id
@@ -504,18 +647,88 @@ function renderSelectedNode() {
 
   editor.append(current);
 
-  // Дані та фото можуть братися з AUTO,
-  // але структура дочірніх кнопок — тільки з реального node.
   renderChildren(node, rootName);
 }
 
+// Окремо показує дерево дочірніх кнопок автомобіля.
+// Воно лише для перегляду: жодні вузли не додаються до node.children.
+function renderLinkedVehicleChildren(linkedVehicle) {
+  const linkedSec = section(
+    `Дочірні кнопки прив’язаного авто «${vehicleDisplayName(linkedVehicle)}»`
+  );
+
+  const topRow = el('div', {
+    class: 'editor-section-title'
+  });
+
+  topRow.append(
+    el(
+      'span',
+      { class: 'muted' },
+      'Це реальні кнопки картки автомобіля. Вони не є дочірніми кнопками поточної TOUR.'
+    ),
+    button('Редагувати авто та його кнопки →', 'jump-to-vehicle', {
+      vehicleId: linkedVehicle.id
+    })
+  );
+
+  linkedSec.append(topRow);
+
+  const vehicleChildren = linkedVehicle.children || [];
+
+  if (!vehicleChildren.length) {
+    linkedSec.append(
+      el(
+        'p',
+        { class: 'muted' },
+        'У цього автомобіля ще немає вкладених кнопок.'
+      )
+    );
+
+    editor.append(linkedSec);
+    return;
+  }
+
+  function appendVehicleTree(parent, depth = 0) {
+    (parent.children || []).forEach(child => {
+      const line = el('div', {
+        class: 'option-editor'
+      });
+
+      if (depth > 0) {
+        line.style.marginLeft = `${depth * 16}px`;
+      }
+
+      line.append(
+        el('strong', {}, nodeTitle(child, 'Підкнопка авто'))
+      );
+
+      linkedSec.append(line);
+
+      appendVehicleTree(child, depth + 1);
+    });
+  }
+
+  appendVehicleTree(linkedVehicle);
+
+  editor.append(linkedSec);
+}
+
 function renderChildren(node, rootName) {
-  // Структуру завжди беремо з реального вузла,
-  // а не з effectiveNode(node).
+  const linkedVehicle = resolveVehicle(node);
+
+  // Інформаційний блок прив'язаного автомобіля.
+  if (linkedVehicle) {
+    renderLinkedVehicleChildren(linkedVehicle);
+  }
+
+  // Структуру завжди беремо з реального вузла.
   const children = node.children || [];
 
   const childrenSection = section(
-    'Безпосередні дочірні кнопки'
+    linkedVehicle
+      ? 'Власні дочірні кнопки цієї підкнопки'
+      : 'Безпосередні дочірні кнопки'
   );
 
   childrenSection.append(
@@ -528,51 +741,13 @@ function renderChildren(node, rootName) {
     );
   }
 
-  // Вибір автомобіля для конкретного вузла.
   function appendVehicleSelect(line, targetNode) {
-    const vehicleField = el('label', {
-      class: 'editor-field'
-    });
-
-    vehicleField.append(
-      el('span', {}, 'Автомобіль для цієї кнопки')
-    );
-
-    const select = el('select');
-
-    select.dataset.vehicleNode = targetNode.id;
-
-    select.append(
-      el('option', { value: '' }, '— Не прив’язувати —')
-    );
-
-    const vehicles = getVehicles();
-
-    vehicles.forEach(vehicle => {
-      const option = el(
-        'option',
-        { value: vehicle.id },
-        vehicleDisplayName(vehicle)
-      );
-
-      if (targetNode.vehicleRef === vehicle.id) {
-        option.selected = true;
-      }
-
-      select.append(option);
-    });
-
-    if (
-      targetNode.vehicleRef &&
-      !vehicles.some(vehicle =>
-        vehicle.id === targetNode.vehicleRef
+    line.append(
+      createVehicleSelect(
+        targetNode,
+        'Автомобіль для цієї кнопки'
       )
-    ) {
-      select.value = '';
-    }
-
-    vehicleField.append(select);
-    line.append(vehicleField);
+    );
   }
 
   children.forEach((child, index) => {
@@ -596,7 +771,6 @@ function renderChildren(node, rootName) {
 
     line.append(row);
 
-    // НОВЕ: поле для редагування назви кожної підкнопки.
     line.append(
       field(
         'Назва підкнопки',
@@ -635,14 +809,10 @@ function renderChildren(node, rootName) {
 
     if (isTourRoot(rootName)) {
       if (editorPath.length === 1) {
-        // Відкрито DIE TOUREN.
-        // TOUR без підкнопок отримує вибір AUTO безпосередньо.
         if (!(child.children || []).length) {
           appendVehicleSelect(line, child);
         }
       } else if (editorPath.length === 2) {
-        // Відкрито конкретну TOUR.
-        // Кожна її безпосередня підкнопка отримує окремий вибір AUTO.
         appendVehicleSelect(line, child);
       }
     }
@@ -737,11 +907,10 @@ function renderFooter() {
 export function renderEditor() {
   if (!editor) return;
 
-  // Не переводимо автоматично порожній editorPath на першу категорію.
-  // Порожній шлях — це головний список категорій редактора.
+  // Перевіряємо шлях з урахуванням віртуальних дочірніх вузлів авто.
   if (
     editorPath.length &&
-    !getNodeByPath(editorPath)
+    !getDisplayNodeByPath(editorPath)
   ) {
     setEditorPath([]);
   }
@@ -869,8 +1038,6 @@ async function handleChange(event) {
 
     if (!node) return;
 
-    // Визначаємо кореневу кнопку за її реальним ID.
-    // Довжина editorPath не використовується для цього рішення.
     const rootEntry = findRootById(node.id);
 
     if (rootEntry) {
@@ -916,6 +1083,7 @@ async function handleChange(event) {
     const node = findNode(target.dataset.nodeField);
 
     if (node) {
+      node.data ||= {};
       node.data[target.dataset.field] = target.value;
     }
 
@@ -1064,6 +1232,21 @@ async function handleClick(event) {
     return;
   }
 
+  if (action === 'jump-to-vehicle') {
+    const vehicleId = control.dataset.vehicleId;
+    const vehiclePath = getVehicleEditorPath(vehicleId);
+
+    if (!vehiclePath) {
+      alert('Не вдалося знайти цей автомобіль у категорії AUTO.');
+      return;
+    }
+
+    setEditorPath(vehiclePath);
+    renderEditor();
+
+    return;
+  }
+
   if (action === 'add-root') {
     addRoot();
     return;
@@ -1092,7 +1275,8 @@ async function handleClick(event) {
       ? [control.dataset.nodeId]
       : [...editorPath];
 
-    if (deleteNodeByPath(path)) {
+    // Для віртуального шляху видаляємо вузол за його реальним ID.
+    if (deleteEditorNode(path)) {
       if (path.length === 1) {
         setEditorPath([]);
       } else {
@@ -1113,7 +1297,6 @@ async function handleClick(event) {
   if (action === 'add-child') {
     if (!node) return;
 
-    // Додаємо до реального вузла, а не до прив'язаного AUTO.
     node.children ||= [];
 
     node.children.push(
@@ -1132,7 +1315,6 @@ async function handleClick(event) {
   ) {
     if (!node) return;
 
-    // Переміщуємо тільки реальних дочірніх вузлів.
     const index = (node.children || []).findIndex(
       child => child.id === control.dataset.nodeId
     );
@@ -1158,7 +1340,6 @@ async function handleClick(event) {
 
     if (!node) return;
 
-    // Видаляємо тільки з реального дерева.
     node.children = (node.children || [])
       .filter(child => child.id !== control.dataset.nodeId);
 
@@ -1183,6 +1364,7 @@ async function handleClick(event) {
     config.fields.push(name);
 
     allNodes().forEach(({ node }) => {
+      node.data ||= {};
       node.data[name] = '';
     });
 
@@ -1208,7 +1390,9 @@ async function handleClick(event) {
     config.fields.splice(index, 1);
 
     allNodes().forEach(({ node }) => {
-      delete node.data[name];
+      if (node.data) {
+        delete node.data[name];
+      }
     });
 
     save();
@@ -1309,7 +1493,6 @@ export function initEditor(panel, actions = {}) {
   editor = panel;
   callbacks = actions;
 
-  // Реєструємо делеговані обробники лише один раз.
   editor.addEventListener('change', handleChange);
   editor.addEventListener('click', handleClick);
 }
@@ -1318,7 +1501,6 @@ export function openEditor() {
   editor.classList.add('open');
   editor.setAttribute('aria-hidden', 'false');
 
-  // Редактор відкривається на тому самому рівні, що й основне меню.
   setEditorPath([...currentPath]);
 
   renderEditor();

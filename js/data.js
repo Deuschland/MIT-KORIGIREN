@@ -119,23 +119,82 @@ export function getNodeByPath(path) {
   return node;
 }
 
-// Пошук вузла для відображення.
-// Якщо поточна кнопка прив'язана до автомобіля,
-// наступний рівень шукається серед дочірніх кнопок автомобіля.
-export function getDisplayNodeByPath(path) {
-  if (!path?.length) return null;
+// Повертає вузол для відображення та контекст прив'язаного автомобіля.
+// vehiclePathIndex — індекс вузла в path, на якому встановлено vehicleRef.
+// nodes — послідовність вузлів, включно з віртуальними дочірніми вузлами авто.
+export function getDisplayContextByPath(path) {
+  if (!path?.length) {
+    return {
+      node: null,
+      linkedVehicle: null,
+      vehiclePathIndex: -1,
+      nodes: []
+    };
+  }
 
   let node = Object.values(config.categories)
     .find(item => item.id === path[0]) || null;
 
-  for (let i = 1; node && i < path.length; i++) {
-    const displayParent = effectiveNode(node);
+  if (!node) {
+    return {
+      node: null,
+      linkedVehicle: null,
+      vehiclePathIndex: -1,
+      nodes: []
+    };
+  }
+
+  const nodes = [node];
+  let linkedVehicle = null;
+  let vehiclePathIndex = -1;
+
+  for (let i = 1; i < path.length; i++) {
+    const directVehicle = resolveVehicle(node);
+
+    if (directVehicle) {
+      linkedVehicle = directVehicle;
+      vehiclePathIndex = i - 1;
+    }
+
+    const displayParent = directVehicle || node;
 
     node = (displayParent.children || [])
       .find(child => child.id === path[i]) || null;
+
+    if (!node) {
+      return {
+        node: null,
+        linkedVehicle: null,
+        vehiclePathIndex: -1,
+        nodes: []
+      };
+    }
+
+    nodes.push(node);
   }
 
-  return node;
+  // Важливо перевірити також останній вузол шляху:
+  // він може бути безпосередньо прив'язаний до автомобіля.
+  const finalVehicle = resolveVehicle(node);
+
+  if (finalVehicle) {
+    linkedVehicle = finalVehicle;
+    vehiclePathIndex = path.length - 1;
+  }
+
+  return {
+    node,
+    linkedVehicle,
+    vehiclePathIndex,
+    nodes
+  };
+}
+
+// Пошук вузла для відображення.
+// Якщо поточна кнопка прив'язана до автомобіля,
+// наступний рівень шукається серед дочірніх кнопок автомобіля.
+export function getDisplayNodeByPath(path) {
+  return getDisplayContextByPath(path).node;
 }
 
 export function getParentByPath(path) {
@@ -151,11 +210,12 @@ export function getRootNameById(id) {
 // Формує дані та фотографії для відображення.
 //
 // Якщо остання кнопка безпосередньо прив'язана до авто,
-// показуємо ті самі дані, що й при виборі цього авто
-// в категорії AUTO.
+// показуємо дані кореня AUTO (якщо він містить список авто)
+// та вибраного автомобіля.
 //
-// Якщо вибрано дочірню кнопку прив'язаного авто,
-// додаємо дані автомобіля та дані цієї дочірньої кнопки.
+// Якщо відкрито дочірню кнопку прив'язаного автомобіля,
+// додаємо також дані всіх дочірніх вузлів на поточному шляху.
+// Реальне дерево при цьому не змінюється.
 export function mergedEntry(path) {
   const entry = {};
   const images = [];
@@ -168,7 +228,8 @@ export function mergedEntry(path) {
     };
   }
 
-  const lastNode = getDisplayNodeByPath(path);
+  const context = getDisplayContextByPath(path);
+  const lastNode = context.node;
 
   if (!lastNode) {
     return {
@@ -178,11 +239,7 @@ export function mergedEntry(path) {
     };
   }
 
-  const linkedVehicle = resolveVehicle(lastNode);
-
-  // Якщо остання кнопка безпосередньо прив'язана до авто,
-  // відтворюємо дані кореня AUTO та вибраного автомобіля.
-  if (linkedVehicle) {
+  if (context.linkedVehicle) {
     const autoEntry = Object.entries(config.categories)
       .find(([name]) =>
         name.trim().toLocaleUpperCase('de') === 'AUTO'
@@ -190,18 +247,35 @@ export function mergedEntry(path) {
 
     const autoRoot = autoEntry?.[1];
 
+    // Дані кореня AUTO додаються лише тоді,
+    // коли автомобілі представлені його дочірніми вузлами.
     if (autoRoot && autoRoot.children?.length) {
       Object.assign(entry, autoRoot.data || {});
       images.push(...(autoRoot.images || []));
     }
 
-    Object.assign(entry, linkedVehicle.data || {});
-    images.push(...(linkedVehicle.images || []));
+    // Дані прив'язаного автомобіля.
+    Object.assign(entry, context.linkedVehicle.data || {});
+    images.push(...(context.linkedVehicle.images || []));
+
+    // Дані дочірніх кнопок автомобіля на поточному шляху.
+    for (
+      let i = context.vehiclePathIndex + 1;
+      i < context.nodes.length;
+      i++
+    ) {
+      const child = context.nodes[i];
+
+      Object.assign(entry, child.data || {});
+      images.push(...(child.images || []));
+    }
 
     return {
       entry,
       images,
-      node: linkedVehicle
+      node: lastNode === context.nodes[context.vehiclePathIndex]
+        ? context.linkedVehicle
+        : lastNode
     };
   }
 
