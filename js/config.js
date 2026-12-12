@@ -1,6 +1,6 @@
 'use strict';
 
-export const STORAGE_KEY = 'tarif20-off-editor-v6';
+export const STORAGE_KEY = 'tarif20-off-editor-v7';
 
 export const DEFAULT_FIELDS = [
   'Name',
@@ -190,10 +190,10 @@ export const DEFAULT_CATEGORIES = {
     icon: "fa-hospital",
     data: {
       "Name": "",
-      "Kostenträger-Nr.": "3491",
-      "Kostenträger - Name / Ort": "SCHMIEDER KLINIK",
-      "Von Objekt / Ort": "SCHM. GAILINGEN",
-      "Nach Objekt / Ort": "SCHM. ALLENSBACH / MRT",
+      "Kostenträger-Nr.": "",
+      "Kostenträger - Name / Ort": "",
+      "Von Objekt / Ort": "",
+      "Nach Objekt / Ort": "",
       "Zusatzfeld": "",
       "Tarif": "",
       "Statistik": "",
