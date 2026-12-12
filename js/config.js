@@ -1,4 +1,4 @@
-```javascript
+javascript
 'use strict';
 
 export const STORAGE_KEY = 'tarif20-off-editor-v5';
@@ -567,4 +567,3 @@ export function save() {
     return false;
   }
 }
-```
