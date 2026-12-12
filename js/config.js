@@ -185,7 +185,7 @@ const TOUREN = {
 
 export const DEFAULT_CATEGORIES = {
    "AUTO": AUTO,
-  "die TOUREN": TOUREN
+  "die TOUREN": TOUREN,
   "SCHMIEDER KLINIK": {
     icon: "fa-hospital",
     data: {
