@@ -184,6 +184,8 @@ const TOUREN = {
 };
 
 export const DEFAULT_CATEGORIES = {
+   "AUTO": AUTO,
+  "die TOUREN": TOUREN
   "SCHMIEDER KLINIK": {
     icon: "fa-hospital",
     data: {
@@ -368,10 +370,7 @@ export const DEFAULT_CATEGORIES = {
       { label: "HEK", "Kostenträger - Name / Ort": "HEK", "Kostenträger-Nr.": "175", "Tarif": "7611", icon: "fa-wheelchair" },
       { label: "IKK", "Kostenträger - Name / Ort": "IKK", "Kostenträger-Nr.": "1770", "Tarif": "7621", icon: "fa-wheelchair" }
     ]
-  },
-
-  "AUTO": AUTO,
-  "die TOUREN": TOUREN
+  }, 
 };
 
 export const clone = value =>
