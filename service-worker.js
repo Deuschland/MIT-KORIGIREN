@@ -13,6 +13,7 @@ const CORE_FILES = [
   './js/photos.js',
   './js/editor.js',
   './js/app.js'
+  './tarif20-off-settings.json'
 ];
 
 const OPTIONAL_FILES = [
