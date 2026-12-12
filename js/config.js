@@ -1,7 +1,7 @@
 ```javascript
 'use strict';
 
-export const STORAGE_KEY = 'tarif20-off-editor-v3';
+export const STORAGE_KEY = 'tarif20-off-editor-v5';
 
 export const DEFAULT_FIELDS = [
   'Name',
