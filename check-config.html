@@ -1,0 +1,34 @@
+
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <title>Перевірка конфігурації</title>
+</head>
+<body>
+  <h2>Перевірка порядку категорій</h2>
+  <pre id="result">Завантаження...</pre>
+
+  <script type="module">
+    import {
+      config,
+      DEFAULT_CATEGORIES
+    } from './js/config.js';
+
+    const saved = JSON.parse(
+      localStorage.getItem('tarif20-off-editor-v5')
+    );
+
+    const result = {
+      DEFAULT_CATEGORIES: Object.keys(DEFAULT_CATEGORIES),
+      ACTIVE_CONFIG: Object.keys(config.categories),
+      LOCAL_STORAGE: saved
+        ? Object.keys(saved.categories || {})
+        : 'Немає збереженої конфігурації'
+    };
+
+    document.getElementById('result').textContent =
+      JSON.stringify(result, null, 2);
+  </script>
+</body>
+</html>
