@@ -1,3 +1,4 @@
+
 'use strict';
 
 export const STORAGE_KEY = 'tarif20-off-editor-v7';
@@ -92,13 +93,6 @@ const AUTO = {
   ]
 };
 
-const tourData = {
-  'Kostenträger-Nr.': '3491',
-  'Kostenträger - Name / Ort': 'SCHMIEDER KLINIK',
-  'Von Objekt / Ort': 'SCHM. GAILINGEN',
-  'Nach Objekt / Ort': 'SCHM. ALLENSBACH / MRT'
-};
-
 const blankTour = (id, label, options = {}) =>
   makeNode(id, label, options);
 
@@ -107,7 +101,7 @@ const TOUREN = {
   label: '',
   icon: 'fa-hospital',
   layout: 'list',
-  data: { ...emptyData(), ...tourData },
+  data: emptyData(),
   images: [],
   children: [
     blankTour('da0d0ed7-503a-4ffc-b4c3-fdb0641370dd', 'B1 TOUR', {
@@ -184,16 +178,17 @@ const TOUREN = {
 };
 
 export const DEFAULT_CATEGORIES = {
-   "AUTO": AUTO,
+  "AUTO": AUTO,
   "die TOUREN": TOUREN,
+
   "SCHMIEDER KLINIK": {
     icon: "fa-hospital",
     data: {
       "Name": "",
-      "Kostenträger-Nr.": "",
-      "Kostenträger - Name / Ort": "",
-      "Von Objekt / Ort": "",
-      "Nach Objekt / Ort": "",
+      "Kostenträger-Nr.": "3491",
+      "Kostenträger - Name / Ort": "SCHMIEDER KLINIK",
+      "Von Objekt / Ort": "SCHM. GAILINGEN",
+      "Nach Objekt / Ort": "SCHM. ALLENSBACH / MRT",
       "Zusatzfeld": "",
       "Tarif": "",
       "Statistik": "",
@@ -370,7 +365,7 @@ export const DEFAULT_CATEGORIES = {
       { label: "HEK", "Kostenträger - Name / Ort": "HEK", "Kostenträger-Nr.": "175", "Tarif": "7611", icon: "fa-wheelchair" },
       { label: "IKK", "Kostenträger - Name / Ort": "IKK", "Kostenträger-Nr.": "1770", "Tarif": "7621", icon: "fa-wheelchair" }
     ]
-  }, 
+  }
 };
 
 export const clone = value =>
