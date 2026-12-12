@@ -15,7 +15,8 @@ export const DEFAULT_FIELDS = [
   'Zusatztext für Rechnung'
 ];
 
-const emptyData = () => Object.fromEntries(DEFAULT_FIELDS.map(field => [field, '']));
+const emptyData = () =>
+  Object.fromEntries(DEFAULT_FIELDS.map(field => [field, '']));
 
 function makeNode(id, label, options = {}) {
   return {
@@ -30,32 +31,29 @@ function makeNode(id, label, options = {}) {
   };
 }
 
-// Для кожного автомобіля створюється точний вкладений ланцюжок:
 // Автомобіль → Passwort Auto → Passwort Fahrer → Daten.
 function makeVehicle(id, number, legacyIds = {}) {
-  const passwordAuto = makeNode(
-    legacyIds.passwordAuto || `auto-${number}-password-auto`,
-    'Passwort Auto',
-    {
-      children: [
-        makeNode(
-          legacyIds.passwordDriver || `auto-${number}-password-driver`,
-          'Passwort Fahrer',
-          {
-            children: [
-              makeNode(
-                legacyIds.data || `auto-${number}-data`,
-                'Daten'
-              )
-            ]
-          }
-        )
-      ]
-    }
-  );
+  const passwordAutoId =
+    legacyIds.passwordAuto || ('auto-' + number + '-password-auto');
+
+  const passwordDriverId =
+    legacyIds.passwordDriver || ('auto-' + number + '-password-driver');
+
+  const dataId =
+    legacyIds.data || ('auto-' + number + '-data');
 
   return makeNode(id, number, {
-    children: [passwordAuto]
+    children: [
+      makeNode(passwordAutoId, 'Passwort Auto', {
+        children: [
+          makeNode(passwordDriverId, 'Passwort Fahrer', {
+            children: [
+              makeNode(dataId, 'Daten')
+            ]
+          })
+        ]
+      })
+    ]
   });
 }
 
@@ -123,6 +121,7 @@ const TOUREN = {
         })
       ]
     }),
+
     blankTour('bd51371a-1673-4cd9-9307-4cbda130a28c', 'B2 TOUR', {
       icon: 'fa-person-walking',
       children: [
@@ -134,39 +133,51 @@ const TOUREN = {
         })
       ]
     }),
+
     blankTour('c2488a74-3e7e-4e27-838b-1fd81601a44d', 'B3 TOUR', {
       icon: 'fa-wheelchair-move',
       data: { Tarif: '9711' },
       vehicleRef: '478bdab0-a406-44f9-8175-9714f9fac3bc'
     }),
+
     blankTour('3e46c469-9b0d-40cd-984c-93735a2663f3', 'B4 TOUR', {
       vehicleRef: 'd9f114e4-831f-494a-aa28-cd9aae0c5619'
     }),
+
     blankTour('1599b757-3804-44e9-8e10-c6b303f23365', 'B5 TOUR', {
       vehicleRef: 'd146c39f-1197-4d81-8739-9d90639db704'
     }),
+
     blankTour('e830e2a2-59be-40dc-8ae5-90f92e07345f', 'SPAW'),
+
     blankTour('4f5042f6-6c64-448b-89c4-2bd30bcda29b', 'L.B.', {
       vehicleRef: '192e6fe1-7f90-4ef6-bd64-0d2fd674b491'
     }),
+
     blankTour('b89ee888-1c85-4f58-86d8-6ee69dfaba79', 'SB HAUSHERREN', {
       vehicleRef: '1582ac97-2d05-4b56-8a63-f94c9db56a37'
     }),
+
     blankTour('3c2e59dd-ccc3-49f9-9be8-14fd1516bd78', 'SB RATOLDUS / TEGGINGER', {
       vehicleRef: '40bc7ea1-f2f0-4f7d-a6ec-e92bf863cefc'
     }),
+
     blankTour('a7fdd59e-1f9e-40ea-b15b-fad8e0163c80', 'TAGESPFLEGE TOUR 1', {
       vehicleRef: '0bd49f4a-4fd5-4046-b800-bd07d3d41a24'
     }),
+
     blankTour('33b6a05f-35c4-43cb-a954-024b013773ec', 'TAGESPFLEGE TOUR 2', {
       vehicleRef: '311e468e-656c-4c90-b8ad-ed6faf1407a8'
     }),
+
     blankTour('16e8cfb1-3eb9-414b-9c94-501a79600569', 'APO', {
       vehicleRef: 'd146c39f-1197-4d81-8739-9d90639db704'
     }),
+
     blankTour('97af580a-d218-44ed-b9fc-f1b9463b313a', 'SCHMIEDER', {
       vehicleRef: '1e35b899-071d-4c79-91e4-424dd54e74bf'
     }),
+
     blankTour('cbcfa986-1b51-43a7-9b70-1ef19045d2b6', 'LUISENTOUR', {
       vehicleRef: 'c18b0d75-20be-4452-aa5b-135df4125040'
     })
@@ -368,7 +379,7 @@ export const clone = value =>
   JSON.parse(JSON.stringify(value));
 
 export function makeNodeId() {
-  return window.crypto?.randomUUID?.() ||
+  return globalThis.crypto?.randomUUID?.() ||
     ('node-' + Date.now().toString(36) + '-' +
       Math.random().toString(36).slice(2));
 }
@@ -556,3 +567,4 @@ export function save() {
     return false;
   }
 }
+```
